@@ -173,6 +173,7 @@ def _build_mtm_series(
         start_usd = round(start_ils / fx.get(f0["date_iso"]), 2)
 
     cum_ils, cum_usd, twr_factor = start_ils, start_usd, 1.0
+    prev_port_usd: float | None = None
     series = []
     for idx, r in enumerate(pf_scope):
         dt = r["date_iso"]
@@ -189,6 +190,13 @@ def _build_mtm_series(
         if not is_baseline and int(r["is_anchor"]) == 0:
             twr_factor *= 1.0 + (nom_ret / 100.0)
 
+        if is_baseline or int(r["is_anchor"]) == 1 or prev_port_usd is None:
+            usd_ret = 0.0
+        else:
+            base_usd = prev_port_usd + dep_usd
+            usd_ret = ((port_usd - base_usd) / base_usd) * 100.0 if base_usd > 0 else 0.0
+        prev_port_usd = port_usd
+
         series.append({
             "date_iso": dt,
             "date_display": r["date_display"],
@@ -199,7 +207,9 @@ def _build_mtm_series(
             "invested_usd": cum_usd,
             "profit_usd": round(port_usd - cum_usd, 2),
             "daily_return_pct": round(nom_ret, 2),
+            "daily_return_usd_pct": round(usd_ret, 2),
             "transfer_ils": round(dep_ils, 2),
+            "transfer_usd": round(dep_usd, 2),
             "usd_ils_rate": round(rate, 4),
         })
     return series, start_ils, start_usd, round((twr_factor - 1.0) * 100.0, 2)
@@ -252,7 +262,9 @@ def _build_cost_basis_series(
             "invested_usd": cum_usd,
             "profit_usd": round(val_usd - cum_usd, 2),
             "daily_return_pct": 0.0,
+            "daily_return_usd_pct": 0.0,
             "transfer_ils": round(day_dep_ils, 2),
+            "transfer_usd": round(day_dep_usd, 2),
             "usd_ils_rate": round(rate, 4),
         })
     return series, start_ils, start_usd

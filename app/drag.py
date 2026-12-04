@@ -5,6 +5,7 @@ from typing import Any
 from app.db import get_settings
 from app.fx import FxLookup
 from app.positions import reconstruct_positions
+from app.profit import compute_profit_attribution
 from app.timeline import compute_transfers_and_timeline
 
 
@@ -206,7 +207,7 @@ def compute_broker_drag(
 
 def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict[str, Any]:
     settings = get_settings(conn)
-    fx_mode = settings.get("fx_spread_mode", "manual")
+    fx_mode = settings.get("fx_spread_mode", "boi")
     try:
         manual_agorot = float(settings.get("fx_manual_agorot", "2.0"))
     except ValueError:
@@ -233,6 +234,8 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
         "SELECT * FROM usd_movements" + (" WHERE year <= ?" if year is not None else "") + " ORDER BY date_iso DESC, chrono_order DESC, id DESC LIMIT 1",
         (year,) if year is not None else (),
     ).fetchone()
+    positions = reconstruct_positions(tx_up_to, latest_um_row=latest_um)
+    profit_attribution = compute_profit_attribution(all_tx, fx, performance, broker_drag, positions, year)
 
     imported_files = [
         dict(r) for r in conn.execute("SELECT * FROM imported_files ORDER BY dominant_year DESC, file_kind ASC").fetchall()
@@ -245,8 +248,9 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
         "settings": {"fx_spread_mode": fx_mode, "fx_manual_agorot": manual_agorot},
         "transfers": transfers,
         "performance": performance,
+        "profit_attribution": profit_attribution,
         "broker_drag": broker_drag,
-        "positions": reconstruct_positions(tx_up_to, latest_um_row=latest_um),
+        "positions": positions,
         "timeline": timeline,
         "imported_files": imported_files,
     }

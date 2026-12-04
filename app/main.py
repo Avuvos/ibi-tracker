@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.db import DATA_DIR, DEFAULT_DB_PATH, get_conn, init_db, update_settings
 from app.drag import compute_dashboard
-from app.fx import seed_local_fx_rates, sync_boi_rates_on_demand
+from app.fx import ensure_fx_rates
 from app.importer import import_excel_bytes, sync_workspace_excel_files
 from app.positions import query_transactions
 
@@ -31,10 +31,10 @@ def create_app(
         if auto_sync_on_startup:
             with get_conn(db_path) as conn:
                 sync_workspace_excel_files(conn, data_dir)
-                seed_local_fx_rates(conn)
+                ensure_fx_rates(conn)
         yield
 
-    app = FastAPI(title="IBI Brokerage Tracker", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="IBI Brokerage Tracker", version="0.3.0", lifespan=lifespan)
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -80,7 +80,7 @@ def create_app(
                     imported.append(import_excel_bytes(conn, fname, await uf.read(), save_canonical=True, canonical_dir=data_dir))
                 except ValueError as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
-            fx_status = seed_local_fx_rates(conn)
+            fx_status = ensure_fx_rates(conn)
 
         return {"status": "ok", "imported": imported, "fx_sync": fx_status}
 
@@ -90,18 +90,17 @@ def create_app(
             return {
                 "status": "ok",
                 "synced": sync_workspace_excel_files(conn, data_dir),
-                "fx_sync": seed_local_fx_rates(conn),
+                "fx_sync": ensure_fx_rates(conn),
             }
 
     @app.post("/api/sync-boi")
     def sync_boi_endpoint():
         with get_conn(db_path) as conn:
-            try:
-                fx_res = sync_boi_rates_on_demand(conn)
-                update_settings(conn, {"fx_spread_mode": "boi"})
-                return {"status": "ok", "fx_sync": fx_res}
-            except Exception as exc:
-                raise HTTPException(status_code=502, detail=f"Failed to reach Bank of Israel API: {exc}") from exc
+            fx_res = ensure_fx_rates(conn, force_refresh=True)
+            if fx_res["status"] == "local_failover":
+                raise HTTPException(status_code=502, detail="Bank of Israel API unreachable; using local IBI failover rates.")
+            update_settings(conn, {"fx_spread_mode": "boi"})
+            return {"status": "ok", "fx_sync": fx_res}
 
     @app.put("/api/settings")
     def put_settings(payload: SettingsUpdate):
@@ -117,11 +116,7 @@ def create_app(
 
         with get_conn(db_path) as conn:
             if updates.get("fx_spread_mode") == "boi":
-                if not conn.execute("SELECT 1 FROM fx_rates WHERE source = 'boi' LIMIT 1").fetchone():
-                    try:
-                        sync_boi_rates_on_demand(conn)
-                    except Exception:
-                        pass
+                ensure_fx_rates(conn)
             return {"status": "ok", "settings": update_settings(conn, updates)}
 
     return app

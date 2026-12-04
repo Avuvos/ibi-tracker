@@ -105,7 +105,7 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
         conn.executescript(SCHEMA_SQL)
         conn.executemany(
             "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
-            [("fx_spread_mode", "manual"), ("fx_manual_agorot", "2.0")],
+            [("fx_spread_mode", "boi"), ("fx_manual_agorot", "2.0")],
         )
 
 

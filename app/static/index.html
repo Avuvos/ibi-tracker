@@ -44,10 +44,10 @@
           <input type="file" id="fileInput" accept=".xlsx,.xls" multiple hidden />
           <div class="dropzone-title">Drop IBI Yearly Excel Exports (.xlsx) here</div>
           <p class="dropzone-desc">
-            Saved cleanly under <code>data/</code>:
+            Saved under <code>data/</code>:
             <strong>תנועות בחשבון</strong> (<code>transactions_YYYY.xlsx</code>, core required),
             <strong>תנועות במט"ח</strong> (<code>usd_movements_YYYY.xlsx</code>, optional USD sub-ledger),
-            and <strong>ערך החשבון</strong> (<code>portfolio_YYYY.xlsx</code>, optional mark-to-market overlay).
+            and <strong>ערך החשבון</strong> (<code>portfolio_YYYY.xlsx</code>, optional market-value overlay).
           </p>
           <button class="btn btn-secondary" id="browseFilesBtn" type="button">Choose .xlsx Files</button>
         </div>
@@ -57,7 +57,7 @@
             <h3>Synced Yearly Exports (<code>data/</code>)</h3>
             <div style="display:flex; gap:12px;">
               <button class="btn-link" id="resyncDiskBtn" type="button">Re-scan data/</button>
-              <button class="btn-link" id="syncBoiBtn" type="button">Sync BoI FX (Optional)</button>
+              <button class="btn-link" id="syncBoiBtn" type="button">Force Refresh BoI FX</button>
             </div>
           </div>
           <div id="importedFilesList" class="files-list"></div>
@@ -96,30 +96,59 @@
       </article>
     </section>
 
-    <!-- Charts & Broker Drag Breakdown -->
-    <section class="charts-grid">
-      <div class="panel chart-panel">
-        <div class="panel-header">
-          <div>
-            <h2 id="timelineTitle">Portfolio Value vs. Net Invested Capital</h2>
-            <p class="panel-subtitle" id="timelineSubtitle">Daily valuation compared against cumulative bank deposits</p>
-          </div>
-          <div class="chart-legend">
-            <span class="legend-item"><span class="legend-dot dot-portfolio"></span>Portfolio Value</span>
-            <span class="legend-item"><span class="legend-dot dot-invested"></span>Net Invested Base</span>
-          </div>
+    <!-- Full-Width Historical Timeline + USD/ILS Overlay -->
+    <section class="panel chart-panel">
+      <div class="panel-header">
+        <div>
+          <h2 id="timelineTitle">Portfolio Value vs. Net Invested Capital</h2>
+          <p class="panel-subtitle" id="timelineSubtitle">Daily valuation compared against cumulative bank deposits</p>
         </div>
-        <div class="canvas-wrap" id="chartContainer">
-          <canvas id="timelineCanvas"></canvas>
-          <div id="chartTooltip" class="chart-tooltip hidden"></div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-dot dot-portfolio"></span>Portfolio Value</span>
+          <span class="legend-item"><span class="legend-dot dot-invested"></span>Net Invested Base</span>
+          <label class="checkbox-label legend-fx-toggle">
+            <input type="checkbox" id="showFxOverlayCheck" checked />
+            <span class="legend-dot dot-fx"></span>
+            <span>Overlay USD/ILS Rate</span>
+          </label>
         </div>
       </div>
+      <div class="canvas-wrap" id="chartContainer">
+        <canvas id="timelineCanvas"></canvas>
+        <div id="chartTooltip" class="chart-tooltip hidden"></div>
+      </div>
+    </section>
 
-      <div class="panel drag-panel">
+    <!-- Two Vertical Columns Next to Each Other: Profit Attribution (Left) & Broker Drag (Right) -->
+    <section class="breakdown-grid">
+      <div class="panel breakdown-col">
         <div class="panel-header">
           <div>
-            <h2>Broker Drag (Taxes &amp; Fees)</h2>
-            <p class="panel-subtitle" id="dragSubtitle">All brokerage friction &amp; tax outflows</p>
+            <h2>How Your Profit Was Made (<span dir="rtl">פירוט הרווח נטו</span>)</h2>
+            <p class="panel-subtitle">Every gain, bonus, currency move, and cost that adds up to your Net Profit</p>
+          </div>
+        </div>
+
+        <div class="drag-split-wrap">
+          <div class="drag-split-labels">
+            <span id="profitGainsLabel">Positive Sources: —</span>
+            <span id="profitDeductionsLabel">FX &amp; Costs: —</span>
+          </div>
+          <div class="drag-split-bar">
+            <div id="profitGainsBar" class="drag-bar-gains" style="width: 80%"></div>
+            <div id="profitDeductionsBar" class="drag-bar-taxes" style="width: 20%"></div>
+          </div>
+        </div>
+
+        <div id="profitItemsList" class="drag-items"></div>
+        <div class="attribution-total-row" id="profitTotalRow"></div>
+      </div>
+
+      <div class="panel breakdown-col">
+        <div class="panel-header">
+          <div>
+            <h2>Broker Drag — Fees &amp; Taxes (<span dir="rtl">עמלות ומסים</span>)</h2>
+            <p class="panel-subtitle">Breakdown of every brokerage fee and tax deducted from your account</p>
           </div>
         </div>
 
@@ -136,20 +165,21 @@
 
         <div id="dragItemsList" class="drag-items"></div>
 
+        <div class="attribution-total-row" id="dragTotalRow"></div>
+
         <div class="fx-config-box">
           <div class="fx-config-row">
-            <label for="fxModeSelect">FX Spread Model:</label>
+            <label for="fxModeSelect">FX Spread Calculation:</label>
             <select id="fxModeSelect" class="input-sm">
-              <option value="manual">Local Contractual Agorot / $1 (Zero API)</option>
-              <option value="boi">vs. Bank of Israel שער יציג</option>
+              <option value="boi">vs. Bank of Israel שער יציג (Cached)</option>
+              <option value="manual">Fixed Agorot / $1 Override</option>
             </select>
-            <div id="fxManualWrap" class="fx-manual-wrap">
+            <div id="fxManualWrap" class="fx-manual-wrap hidden">
               <input type="number" id="fxManualInput" class="input-sm input-num" step="0.1" min="0" max="50" value="2.0" />
               <span class="unit-label">agorot/$</span>
               <button type="button" id="saveFxBtn" class="btn btn-xs btn-secondary">Apply</button>
             </div>
           </div>
-          <div class="fx-credits-note" id="accountCreditsNote"></div>
         </div>
       </div>
     </section>

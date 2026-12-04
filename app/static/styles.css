@@ -91,44 +91,52 @@ body {
 .kpi-meta { font-size: 12px; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .kpi-drag { color: #b45309; }
 
-/* Charts & Broker Drag */
-.charts-grid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 16px; align-items: stretch; }
-.chart-legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-secondary); }
+/* Chart & Side-by-Side Vertical Breakdown Columns */
+.breakdown-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
+.breakdown-col { display: flex; flex-direction: column; }
+.chart-legend { display: flex; align-items: center; gap: 16px; font-size: 12.5px; color: var(--text-secondary); flex-wrap: wrap; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot-portfolio { background: var(--primary); }
 .dot-invested { background: #64748b; }
-.canvas-wrap { position: relative; width: 100%; height: 360px; }
+.dot-fx { background: var(--warning); }
+.legend-fx-toggle { background: var(--surface-subtle); border: 1px solid var(--border); padding: 3px 9px; border-radius: 6px; }
+.canvas-wrap { position: relative; width: 100%; height: 340px; }
 #timelineCanvas { width: 100%; height: 100%; display: block; }
-.chart-tooltip { position: absolute; pointer-events: none; background: rgba(15, 23, 42, 0.94); color: #f8fafc; padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; z-index: 20; min-width: 195px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.chart-tooltip { position: absolute; pointer-events: none; background: rgba(15, 23, 42, 0.94); color: #f8fafc; padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.55; font-variant-numeric: tabular-nums; z-index: 20; min-width: 210px; border: 1px solid rgba(255, 255, 255, 0.12); }
 
-.drag-split-wrap { margin-bottom: 14px; }
+/* Attribution & Drag Vertical Items */
+.drag-split-wrap { margin-bottom: 16px; }
 .drag-split-labels { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
 .drag-split-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-subtle); }
+.drag-bar-gains { background: var(--positive); }
 .drag-bar-fees { background: var(--fees-color); }
 .drag-bar-taxes { background: var(--taxes-color); }
-.drag-items { display: flex; flex-direction: column; gap: 11px; }
-.drag-item { display: flex; flex-direction: column; gap: 3px; }
-.drag-item-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
+.drag-items { display: flex; flex-direction: column; gap: 13px; flex: 1; }
+.drag-item { display: flex; flex-direction: column; gap: 4px; }
+.drag-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13.5px; }
 .drag-item-title { font-weight: 600; display: flex; align-items: center; gap: 6px; }
-.drag-tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; }
+.drag-tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; flex-shrink: 0; }
+.tag-gain { background: var(--positive-soft); color: #065f46; }
+.tag-fx { background: #e0f2fe; color: #075985; }
 .tag-fee { background: var(--warning-soft); color: #92400e; }
 .tag-tax { background: var(--negative-soft); color: #991b1b; }
-.drag-item-val { font-weight: 600; font-variant-numeric: tabular-nums; }
-.drag-item-sub { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.drag-item-val { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.drag-item-sub { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .drag-mini-track { height: 4px; background: var(--surface-subtle); border-radius: 2px; overflow: hidden; }
 .drag-mini-fill { height: 100%; border-radius: 2px; }
 
-.fx-config-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.attribution-total-row { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border-strong); display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.fx-config-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .fx-config-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
 .fx-manual-wrap { display: inline-flex; align-items: center; gap: 6px; }
-.fx-credits-note { font-size: 11.5px; color: var(--text-muted); }
 
 /* Inputs & Tables */
 .input-sm { border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 9px; font-size: 12.5px; background: var(--surface); color: var(--text); }
 .input-num { width: 68px; }
 .search-input { min-width: 220px; }
-.unit-label { font-size: 12px; color: var(--text-muted); }
+.unit-label { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .cash-pills, .ledger-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cash-pill { background: var(--surface-subtle); border: 1px solid var(--border); padding: 4px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .checkbox-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-secondary); cursor: pointer; }
@@ -153,10 +161,10 @@ body {
 .cat-TAX_MEMO { background: #f1f5f9; color: #64748b; }
 .memo-row { opacity: 0.68; }
 
-@media (max-width: 1100px) {
+@media (max-width: 1050px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-  .charts-grid, .upload-grid { grid-template-columns: 1fr; }
+  .upload-grid { grid-template-columns: 1fr; }
 }
-@media (max-width: 640px) {
-  .kpi-grid { grid-template-columns: 1fr; }
+@media (max-width: 760px) {
+  .breakdown-grid, .kpi-grid { grid-template-columns: 1fr; }
 }

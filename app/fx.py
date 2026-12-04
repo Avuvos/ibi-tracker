@@ -1,10 +1,13 @@
 import csv
 import io
 import sqlite3
-import urllib.request
 from bisect import bisect_right
 from datetime import date, timedelta
 from typing import Self
+
+import requests
+
+from app.db import get_settings, update_settings
 
 BOI_SDMX_URL = (
     "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/"
@@ -13,8 +16,8 @@ BOI_SDMX_URL = (
 DEFAULT_SPREAD_ILS = 0.02
 
 
-def seed_local_fx_rates(conn: sqlite3.Connection) -> dict[str, int | str]:
-    """Seed USD/ILS rates locally from embedded IBI dividend/deposit/FX rows (zero external API calls)."""
+def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
+    """Seed fallback USD/ILS rates locally from embedded IBI dividend/deposit/FX rows (never overwrites 'boi')."""
     ref_rows = conn.execute(
         """
         SELECT date_iso, AVG(rate) AS ref_rate FROM (
@@ -49,30 +52,47 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> dict[str, int | str]:
         """
     ).fetchall()
 
-    implied_inserts = []
+    implied = []
     for r in conv_rows:
         exec_rate = float(r["tot_ils"]) / float(r["tot_usd"])
         est_mid = exec_rate - DEFAULT_SPREAD_ILS if r["sub_category"] == "BUY_USD" else exec_rate + DEFAULT_SPREAD_ILS
         if 2.0 <= est_mid <= 6.0:
-            implied_inserts.append((r["date_iso"], round(est_mid, 4)))
+            implied.append((r["date_iso"], round(est_mid, 4)))
 
     conn.executemany(
         "INSERT OR IGNORE INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'ibi_fx_implied')",
-        implied_inserts,
+        implied,
     )
-
-    total_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM fx_rates").fetchone()["cnt"]
-    boi_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM fx_rates WHERE source = 'boi'").fetchone()["cnt"]
-    return {
-        "mode": "boi_cached" if boi_cnt > 0 else "local_only",
-        "local_points_seeded": len(ref_rows) + len(implied_inserts),
-        "total_cached": total_cnt,
-        "boi_cached": boi_cnt,
-    }
+    return len(ref_rows) + len(implied)
 
 
-def sync_boi_rates_on_demand(conn: sqlite3.Connection, timeout: float = 8.0) -> dict[str, int | str]:
-    """Explicit on-demand sync from Bank of Israel SDMX API."""
+def _fetch_boi_range(start_iso: str, end_iso: str, timeout: float = 8.0) -> list[tuple[str, float]]:
+    resp = requests.get(
+        BOI_SDMX_URL.format(start=start_iso, end=end_iso),
+        headers={"User-Agent": "ibi-tracker/0.3"},
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    rates: list[tuple[str, float]] = []
+    for row in csv.DictReader(io.StringIO(resp.text)):
+        dt, val_str = (row.get("TIME_PERIOD") or "").strip(), (row.get("OBS_VALUE") or "").strip()
+        if dt and val_str:
+            try:
+                rates.append((dt, float(val_str)))
+            except ValueError:
+                continue
+    return rates
+
+
+def ensure_fx_rates(conn: sqlite3.Connection, force_refresh: bool = False) -> dict[str, int | str]:
+    """
+    Smart incremental Bank of Israel USD/ILS sync with automatic local IBI failover:
+    - Tracks covered date window in SQLite settings so already-queried days are NEVER fetched twice.
+    - Fetches only missing delta date ranges via `requests`.
+    - Falls back seamlessly to `seed_local_fx_rates` when offline or unreachable.
+    """
+    local_seeded = seed_local_fx_rates(conn)
+
     bounds = conn.execute(
         """
         SELECT MIN(d) AS min_d, MAX(d) AS max_d FROM (
@@ -87,30 +107,53 @@ def sync_boi_rates_on_demand(conn: sqlite3.Connection, timeout: float = 8.0) -> 
     if not bounds or not bounds["min_d"] or not bounds["max_d"]:
         return {"status": "empty", "fetched": 0, "total_cached": 0}
 
-    start_iso = (date.fromisoformat(bounds["min_d"]) - timedelta(days=10)).isoformat()
-    end_iso = max(date.fromisoformat(bounds["max_d"]), date.today()).isoformat()
+    req_start = date.fromisoformat(bounds["min_d"]) - timedelta(days=10)
+    req_end = min(date.fromisoformat(bounds["max_d"]), date.today())
+    if req_end < req_start:
+        req_end = req_start
 
-    req = urllib.request.Request(BOI_SDMX_URL.format(start=start_iso, end=end_iso), headers={"User-Agent": "ibi-tracker/0.2"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read().decode("utf-8")
+    settings = get_settings(conn)
+    cov_from_str = None if force_refresh else settings.get("boi_covered_from")
+    cov_to_str = None if force_refresh else settings.get("boi_covered_to")
 
-    rates = []
-    for row in csv.DictReader(io.StringIO(raw)):
-        dt, val_str = (row.get("TIME_PERIOD") or "").strip(), (row.get("OBS_VALUE") or "").strip()
-        if dt and val_str:
-            try:
-                rates.append((dt, float(val_str)))
-            except ValueError:
-                continue
+    missing_ranges: list[tuple[date, date]] = []
+    if not cov_from_str or not cov_to_str:
+        missing_ranges.append((req_start, req_end))
+    else:
+        cov_from, cov_to = date.fromisoformat(cov_from_str), date.fromisoformat(cov_to_str)
+        if req_start < cov_from:
+            missing_ranges.append((req_start, cov_from - timedelta(days=1)))
+        if req_end > cov_to:
+            missing_ranges.append((cov_to + timedelta(days=1), req_end))
 
-    if rates:
-        conn.executemany(
-            "INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'boi') "
-            "ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = 'boi'",
-            rates,
-        )
+    fetched = 0
+    status = "boi_cache_hit" if not missing_ranges else "boi_synced"
+    new_from = date.fromisoformat(cov_from_str) if cov_from_str else req_start
+    new_to = date.fromisoformat(cov_to_str) if cov_to_str else req_end
+
+    for start_d, end_d in missing_ranges:
+        if start_d > end_d:
+            continue
+        try:
+            rates = _fetch_boi_range(start_d.isoformat(), end_d.isoformat())
+            if rates:
+                conn.executemany(
+                    "INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'boi') "
+                    "ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = 'boi'",
+                    rates,
+                )
+                fetched += len(rates)
+            new_from = min(new_from, start_d)
+            new_to = max(new_to, end_d)
+        except requests.RequestException:
+            status = "local_failover"
+            break
+
+    if status == "boi_synced":
+        update_settings(conn, {"boi_covered_from": new_from.isoformat(), "boi_covered_to": new_to.isoformat()})
+
     total_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM fx_rates").fetchone()["cnt"]
-    return {"status": "synced_boi", "fetched": len(rates), "total_cached": total_cnt}
+    return {"status": status, "fetched": fetched, "local_seeded": local_seeded, "total_cached": total_cnt}
 
 
 class FxLookup:

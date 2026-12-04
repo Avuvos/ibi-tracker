@@ -31,7 +31,7 @@ function strokeSeries(ctx, vals, xOf, yOf, color, width, dash = []) {
   ctx.setLineDash([]);
 }
 
-export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
+export function drawTimelineChart(dashboard, currency, showFxOverlay = true, hoverIdx = null) {
   const canvas = document.getElementById("timelineCanvas");
   const container = document.getElementById("chartContainer");
   if (!canvas || !dashboard) return;
@@ -46,7 +46,7 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
     : `Portfolio Value vs. Net Invested Capital (${isUsd ? "$ USD" : "₪ ILS"})`;
   document.getElementById("timelineSubtitle").textContent = isCostMode
     ? "Built directly from transactions ledger (upload portfolio_YYYY.xlsx for daily market prices)"
-    : "Daily valuation compared against cumulative bank deposits";
+    : `Daily valuation in ${isUsd ? "$ USD" : "₪ ILS"} compared against cumulative invested capital`;
 
   const dpr = window.devicePixelRatio || 1;
   const width = container.clientWidth;
@@ -66,12 +66,14 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
     return;
   }
 
-  const pad = { top: 18, right: 20, bottom: 32, left: 74 };
+  const pad = { top: 18, right: showFxOverlay ? 58 : 20, bottom: 32, left: 74 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
   const portVals = series.map((d) => (isUsd ? d.portfolio_usd : d.portfolio_ils));
   const invVals = series.map((d) => (isUsd ? d.invested_usd : d.invested_ils));
+  const fxVals = series.map((d) => d.usd_ils_rate);
+
   let minVal = Math.min(...portVals, ...invVals);
   let maxVal = Math.max(...portVals, ...invVals);
   if (minVal > 0 && minVal < maxVal * 0.25) minVal = 0;
@@ -79,11 +81,17 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
   maxVal += span * 0.06;
   if (minVal > 0) minVal = Math.max(0, minVal - span * 0.05);
 
+  let minFx = Math.min(...fxVals);
+  let maxFx = Math.max(...fxVals);
+  const fxSpan = Math.max(maxFx - minFx, 0.15);
+  minFx -= fxSpan * 0.12;
+  maxFx += fxSpan * 0.12;
+
   const xOf = (i) => pad.left + (i / (series.length - 1)) * plotW;
   const yOf = (v) => pad.top + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
+  const yOfFx = (f) => pad.top + plotH - ((f - minFx) / (maxFx - minFx)) * plotH;
 
   ctx.font = "11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-  ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (let t = 0; t <= 5; t++) {
     const val = minVal + ((maxVal - minVal) * t) / 5;
@@ -95,14 +103,22 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
     ctx.lineTo(width - pad.right, y);
     ctx.stroke();
 
+    ctx.textAlign = "right";
     ctx.fillStyle = "#64748b";
     const label = Math.abs(val) >= 1000 ? `${isUsd ? "$" : "₪"}${(val / 1000).toFixed(0)}k` : fmtMoney(val, curCode);
     ctx.fillText(label, pad.left - 8, y);
+
+    if (showFxOverlay) {
+      const fxTick = minFx + ((maxFx - minFx) * t) / 5;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#b45309";
+      ctx.fillText(`₪${fxTick.toFixed(2)}`, width - pad.right + 8, y);
+    }
   }
 
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  const xTicks = Math.min(6, series.length - 1);
+  const xTicks = Math.min(7, series.length - 1);
   for (let k = 0; k <= xTicks; k++) {
     const idx = Math.round((k / xTicks) * (series.length - 1));
     ctx.fillStyle = "#64748b";
@@ -117,6 +133,9 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
   ctx.fillStyle = "rgba(29, 78, 216, 0.08)";
   ctx.fill();
 
+  if (showFxOverlay) {
+    strokeSeries(ctx, fxVals, xOf, yOfFx, "rgba(217, 119, 6, 0.72)", 1.6);
+  }
   strokeSeries(ctx, invVals, xOf, yOf, "#64748b", 1.8, [5, 4]);
   strokeSeries(ctx, portVals, xOf, yOf, "#1d4ed8", 2.3);
 
@@ -129,7 +148,13 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
     ctx.lineTo(hx, pad.top + plotH);
     ctx.stroke();
 
-    for (const [yv, col, r] of [[yOf(invVals[hoverIdx]), "#64748b", 4], [yOf(portVals[hoverIdx]), "#1d4ed8", 4.5]]) {
+    const dots = [
+      [yOf(invVals[hoverIdx]), "#64748b", 4],
+      [yOf(portVals[hoverIdx]), "#1d4ed8", 4.5],
+    ];
+    if (showFxOverlay) dots.push([yOfFx(fxVals[hoverIdx]), "#d97706", 3.8]);
+
+    for (const [yv, col, r] of dots) {
       ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(hx, yv, r, 0, Math.PI * 2);
@@ -137,7 +162,7 @@ export function drawTimelineChart(dashboard, currency, hoverIdx = null) {
     }
   }
 
-  chartGeometry = { pad, plotW, width, series, curCode, dashboard, currency };
+  chartGeometry = { pad, plotW, width, series, curCode, dashboard, currency, showFxOverlay };
 }
 
 export function bindChartHover() {
@@ -150,31 +175,37 @@ export function bindChartHover() {
     const mx = ev.clientX - canvas.getBoundingClientRect().left;
     if (mx < g.pad.left || mx > g.width - g.pad.right) {
       tooltip.classList.add("hidden");
-      drawTimelineChart(g.dashboard, g.currency, null);
+      drawTimelineChart(g.dashboard, g.currency, g.showFxOverlay, null);
       return;
     }
     const idx = Math.max(0, Math.min(g.series.length - 1, Math.round(((mx - g.pad.left) / g.plotW) * (g.series.length - 1))));
-    drawTimelineChart(g.dashboard, g.currency, idx);
+    drawTimelineChart(g.dashboard, g.currency, g.showFxOverlay, idx);
 
     const pt = g.series[idx];
     const isUsd = g.curCode === "USD";
+    const sym = isUsd ? "$" : "₪";
+    const portVal = isUsd ? pt.portfolio_usd : pt.portfolio_ils;
+    const invVal = isUsd ? pt.invested_usd : pt.invested_ils;
     const profVal = isUsd ? pt.profit_usd : pt.profit_ils;
+    const roiPct = invVal > 0 ? (profVal / invVal) * 100 : 0;
+    const dayRet = isUsd ? pt.daily_return_usd_pct : pt.daily_return_pct;
+    const transferVal = isUsd ? pt.transfer_usd : pt.transfer_ils;
 
     tooltip.innerHTML = `
-      <div><strong>${pt.date_display}</strong> (₪${pt.usd_ils_rate.toFixed(3)}/$)</div>
-      <div>Value: <strong>${fmtMoney(isUsd ? pt.portfolio_usd : pt.portfolio_ils, g.curCode)}</strong></div>
-      <div>Invested: <strong>${fmtMoney(isUsd ? pt.invested_usd : pt.invested_ils, g.curCode)}</strong></div>
-      <div>Net P&amp;L: <strong style="color:${profVal >= 0 ? "#34d399" : "#f87171"}">${fmtSigned(profVal, g.curCode)}</strong></div>
-      ${pt.daily_return_pct !== 0 ? `<div>Daily Return: ${fmtPct(pt.daily_return_pct)}</div>` : ""}
-      ${pt.transfer_ils !== 0 ? `<div>Transfer: <strong>${fmtSigned(pt.transfer_ils, "ILS")}</strong></div>` : ""}
+      <div><strong>${pt.date_display}</strong> • USD/ILS: <strong style="color:#fbbf24">₪${pt.usd_ils_rate.toFixed(3)}</strong></div>
+      <div>Portfolio: <strong>${fmtMoney(portVal, g.curCode)}</strong></div>
+      <div>Invested: <strong>${fmtMoney(invVal, g.curCode)}</strong></div>
+      <div>Net P&amp;L (${sym}): <strong style="color:${profVal >= 0 ? "#34d399" : "#f87171"}">${fmtSigned(profVal, g.curCode)} (${fmtPct(roiPct)})</strong></div>
+      ${dayRet !== 0 ? `<div>Daily Change (${sym}): ${fmtPct(dayRet)}</div>` : ""}
+      ${transferVal !== 0 ? `<div>Deposit/Withdrawal: <strong>${fmtSigned(transferVal, g.curCode)}</strong></div>` : ""}
     `;
     tooltip.classList.remove("hidden");
-    tooltip.style.left = `${Math.max(8, mx + 226 > g.width ? mx - 220 : mx + 16)}px`;
+    tooltip.style.left = `${Math.max(8, mx + 245 > g.width ? mx - 240 : mx + 16)}px`;
     tooltip.style.top = "20px";
   });
 
   canvas.addEventListener("mouseleave", () => {
     tooltip.classList.add("hidden");
-    if (chartGeometry) drawTimelineChart(chartGeometry.dashboard, chartGeometry.currency, null);
+    if (chartGeometry) drawTimelineChart(chartGeometry.dashboard, chartGeometry.currency, chartGeometry.showFxOverlay, null);
   });
 }
