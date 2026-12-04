@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IBI Brokerage Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">IBI</div>
+        <div>
+          <h1>IBI Personal Finance Tracker</h1>
+          <p class="subtitle" id="asOfSubtitle">Loading account data…</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="segmented" id="yearTabs" role="tablist" aria-label="Year filter">
+          <button class="seg-btn active" data-year="">All Time</button>
+        </div>
+
+        <div class="segmented" id="currencyToggle" role="group" aria-label="Chart currency">
+          <button class="seg-btn active" data-cur="ILS">₪ ILS</button>
+          <button class="seg-btn" data-cur="USD">$ USD</button>
+        </div>
+
+        <button class="btn btn-primary" id="toggleUploadBtn" type="button">
+          Upload / Update .xlsx
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="toastBanner" class="toast hidden" role="status"></div>
+
+    <!-- Collapsible Yearly Upload & File Status Panel -->
+    <section id="uploadPanel" class="panel upload-panel hidden">
+      <div class="upload-grid">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept=".xlsx,.xls" multiple hidden />
+          <div class="dropzone-title">Drop IBI Yearly Excel Exports (.xlsx) here</div>
+          <p class="dropzone-desc">
+            Saved cleanly under <code>data/</code>:
+            <strong>תנועות בחשבון</strong> (<code>transactions_YYYY.xlsx</code>, core required),
+            <strong>תנועות במט"ח</strong> (<code>usd_movements_YYYY.xlsx</code>, optional USD sub-ledger),
+            and <strong>ערך החשבון</strong> (<code>portfolio_YYYY.xlsx</code>, optional mark-to-market overlay).
+          </p>
+          <button class="btn btn-secondary" id="browseFilesBtn" type="button">Choose .xlsx Files</button>
+        </div>
+
+        <div class="files-status-box">
+          <div class="section-header-compact">
+            <h3>Synced Yearly Exports (<code>data/</code>)</h3>
+            <div style="display:flex; gap:12px;">
+              <button class="btn-link" id="resyncDiskBtn" type="button">Re-scan data/</button>
+              <button class="btn-link" id="syncBoiBtn" type="button">Sync BoI FX (Optional)</button>
+            </div>
+          </div>
+          <div id="importedFilesList" class="files-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary KPI Cards -->
+    <section class="kpi-grid" aria-label="Summary Metrics">
+      <article class="kpi-card">
+        <div class="kpi-label">Net Bank Transfers (Deposits − Withdrawals)</div>
+        <div class="kpi-primary" id="kpiTransfersIls">—</div>
+        <div class="kpi-secondary" id="kpiTransfersUsd">—</div>
+        <div class="kpi-meta" id="kpiTransfersMeta">—</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label" id="kpiPortfolioLabel">Portfolio Value vs. Capital Base</div>
+        <div class="kpi-primary" id="kpiPortfolioIls">—</div>
+        <div class="kpi-secondary" id="kpiPortfolioUsd">—</div>
+        <div class="kpi-meta" id="kpiPortfolioMeta">—</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label" id="kpiProfitLabel">Overall Net Profit / Loss</div>
+        <div class="kpi-primary" id="kpiProfitIls">—</div>
+        <div class="kpi-secondary" id="kpiProfitUsd">—</div>
+        <div class="kpi-meta" id="kpiProfitMeta">—</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Total Broker &amp; Tax Drag</div>
+        <div class="kpi-primary kpi-drag" id="kpiDragIls">—</div>
+        <div class="kpi-secondary" id="kpiDragUsd">—</div>
+        <div class="kpi-meta" id="kpiDragMeta">—</div>
+      </article>
+    </section>
+
+    <!-- Charts & Broker Drag Breakdown -->
+    <section class="charts-grid">
+      <div class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2 id="timelineTitle">Portfolio Value vs. Net Invested Capital</h2>
+            <p class="panel-subtitle" id="timelineSubtitle">Daily valuation compared against cumulative bank deposits</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-dot dot-portfolio"></span>Portfolio Value</span>
+            <span class="legend-item"><span class="legend-dot dot-invested"></span>Net Invested Base</span>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="chartContainer">
+          <canvas id="timelineCanvas"></canvas>
+          <div id="chartTooltip" class="chart-tooltip hidden"></div>
+        </div>
+      </div>
+
+      <div class="panel drag-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Broker Drag (Taxes &amp; Fees)</h2>
+            <p class="panel-subtitle" id="dragSubtitle">All brokerage friction &amp; tax outflows</p>
+          </div>
+        </div>
+
+        <div class="drag-split-wrap">
+          <div class="drag-split-labels">
+            <span id="dragFeesLabel">Broker Fees: —</span>
+            <span id="dragTaxesLabel">Taxes: —</span>
+          </div>
+          <div class="drag-split-bar">
+            <div id="dragFeesBar" class="drag-bar-fees" style="width: 40%"></div>
+            <div id="dragTaxesBar" class="drag-bar-taxes" style="width: 60%"></div>
+          </div>
+        </div>
+
+        <div id="dragItemsList" class="drag-items"></div>
+
+        <div class="fx-config-box">
+          <div class="fx-config-row">
+            <label for="fxModeSelect">FX Spread Model:</label>
+            <select id="fxModeSelect" class="input-sm">
+              <option value="manual">Local Contractual Agorot / $1 (Zero API)</option>
+              <option value="boi">vs. Bank of Israel שער יציג</option>
+            </select>
+            <div id="fxManualWrap" class="fx-manual-wrap">
+              <input type="number" id="fxManualInput" class="input-sm input-num" step="0.1" min="0" max="50" value="2.0" />
+              <span class="unit-label">agorot/$</span>
+              <button type="button" id="saveFxBtn" class="btn btn-xs btn-secondary">Apply</button>
+            </div>
+          </div>
+          <div class="fx-credits-note" id="accountCreditsNote"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Reconstructed Cash & Open Equity Positions -->
+    <section class="panel positions-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Reconstructed Holdings &amp; Realized Equity Summary</h2>
+          <p class="panel-subtitle" id="positionsSubtitle">Derived from chronological trade, split, and dividend ledger</p>
+        </div>
+        <div class="cash-pills">
+          <span class="cash-pill" id="ilsCashPill">ILS Cash: —</span>
+          <span class="cash-pill" id="usdCashPill">USD Cash: —</span>
+          <button class="btn btn-xs btn-secondary" id="toggleClosedBtn" type="button">Show Closed Positions</button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table" id="positionsTable">
+          <thead>
+            <tr>
+              <th>Ticker / ID</th>
+              <th>Security Name</th>
+              <th>Market</th>
+              <th class="num">Open Shares</th>
+              <th class="num">Avg Cost</th>
+              <th class="num">Cost Basis</th>
+              <th class="num">Realized P&amp;L</th>
+              <th class="num">Net Dividends</th>
+              <th class="num">Commissions</th>
+            </tr>
+          </thead>
+          <tbody id="positionsTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Filterable Transactions Ledger -->
+    <section class="panel ledger-panel">
+      <div class="panel-header ledger-header">
+        <div>
+          <h2>Transactions Ledger (<span dir="rtl">תנועות בחשבון</span>)</h2>
+          <p class="panel-subtitle" id="ledgerCountSubtitle">—</p>
+        </div>
+
+        <div class="ledger-filters">
+          <input
+            type="search"
+            id="ledgerSearch"
+            class="input-sm search-input"
+            placeholder="Search ticker, security, סוג פעולה…"
+            aria-label="Search transactions"
+          />
+
+          <select id="ledgerCategory" class="input-sm" aria-label="Filter by category">
+            <option value="">All Categories</option>
+            <option value="DEPOSIT">DEPOSIT (הפקדות בנק/מט"ח)</option>
+            <option value="WITHDRAWAL">WITHDRAWAL (משיכות)</option>
+            <option value="BUY">BUY (קניות ני"ע)</option>
+            <option value="SELL">SELL (מכירות ני"ע)</option>
+            <option value="COMMISSION">COMMISSION (עסקאות עם עמלה)</option>
+            <option value="FX_CONVERSION">FX_CONVERSION (המרות מט"ח)</option>
+            <option value="DIVIDEND">DIVIDEND (דיבידנד)</option>
+            <option value="TAX">TAX (מס רווחי הון / דיבידנד / זיכוי)</option>
+            <option value="HANDLING_FEE">HANDLING_FEE (דמי טיפול)</option>
+            <option value="INTEREST">INTEREST (ריבית חובה/זכות)</option>
+            <option value="STOCK_SPLIT">STOCK_SPLIT (הטבה / פיצול)</option>
+            <option value="PROMO_BONUS">PROMO_BONUS (הטבת הצטרפות)</option>
+            <option value="TAX_MEMO">TAX_MEMO (תנועות מס פנימיות)</option>
+          </select>
+
+          <select id="ledgerCurrency" class="input-sm" aria-label="Filter by currency">
+            <option value="">All Currencies</option>
+            <option value="ILS">₪ ILS</option>
+            <option value="USD">$ USD</option>
+          </select>
+
+          <label class="checkbox-label">
+            <input type="checkbox" id="includeMemosCheck" />
+            <span id="includeMemosText">Show tax memos</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table ledger-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Category</th>
+              <th>Operation (<span dir="rtl">סוג פעולה</span>)</th>
+              <th>Security (<span dir="rtl">שם נייר</span>)</th>
+              <th>Symbol</th>
+              <th class="num">Qty</th>
+              <th class="num">Exec Price</th>
+              <th>Cur</th>
+              <th class="num">Commission</th>
+              <th class="num">USD Flow</th>
+              <th class="num">ILS Flow</th>
+              <th class="num">ILS Balance</th>
+            </tr>
+          </thead>
+          <tbody id="ledgerTbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

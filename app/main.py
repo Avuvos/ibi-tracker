@@ -1,0 +1,130 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from app.db import DATA_DIR, DEFAULT_DB_PATH, get_conn, init_db, update_settings
+from app.drag import compute_dashboard
+from app.fx import seed_local_fx_rates, sync_boi_rates_on_demand
+from app.importer import import_excel_bytes, sync_workspace_excel_files
+from app.positions import query_transactions
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+class SettingsUpdate(BaseModel):
+    fx_spread_mode: str | None = None
+    fx_manual_agorot: float | None = None
+
+
+def create_app(
+    db_path: Path = DEFAULT_DB_PATH,
+    data_dir: Path = DATA_DIR,
+    auto_sync_on_startup: bool = True,
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        init_db(db_path)
+        if auto_sync_on_startup:
+            with get_conn(db_path) as conn:
+                sync_workspace_excel_files(conn, data_dir)
+                seed_local_fx_rates(conn)
+        yield
+
+    app = FastAPI(title="IBI Brokerage Tracker", version="0.2.0", lifespan=lifespan)
+
+    if STATIC_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def serve_index():
+        return FileResponse(str(STATIC_DIR / "index.html"))
+
+    @app.get("/api/dashboard")
+    def get_dashboard(year: int | None = Query(default=None)):
+        with get_conn(db_path) as conn:
+            return compute_dashboard(conn, year=year)
+
+    @app.get("/api/transactions")
+    def get_transactions(
+        year: int | None = Query(default=None),
+        category: str | None = Query(default=None),
+        currency: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+        include_memos: bool = Query(default=False),
+    ):
+        with get_conn(db_path) as conn:
+            rows = query_transactions(conn, year=year, category=category, currency=currency, search=search, include_memos=include_memos)
+            memo_count = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM transactions WHERE is_non_cash_memo = 1 AND category != 'STOCK_SPLIT'"
+                + (" AND year = ?" if year is not None else ""),
+                (year,) if year is not None else (),
+            ).fetchone()["cnt"]
+            return {"count": len(rows), "hidden_memo_count": memo_count, "transactions": rows}
+
+    @app.post("/api/upload")
+    async def upload_excel_files(files: list[UploadFile] = File(...)):
+        if not files:
+            raise HTTPException(status_code=400, detail="No files provided.")
+
+        imported = []
+        with get_conn(db_path) as conn:
+            for uf in files:
+                fname = uf.filename or "upload.xlsx"
+                if not fname.lower().endswith((".xlsx", ".xls")):
+                    raise HTTPException(status_code=400, detail=f"Unsupported file '{fname}'. Please upload an .xlsx export.")
+                try:
+                    imported.append(import_excel_bytes(conn, fname, await uf.read(), save_canonical=True, canonical_dir=data_dir))
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+            fx_status = seed_local_fx_rates(conn)
+
+        return {"status": "ok", "imported": imported, "fx_sync": fx_status}
+
+    @app.post("/api/resync")
+    def resync_workspace():
+        with get_conn(db_path) as conn:
+            return {
+                "status": "ok",
+                "synced": sync_workspace_excel_files(conn, data_dir),
+                "fx_sync": seed_local_fx_rates(conn),
+            }
+
+    @app.post("/api/sync-boi")
+    def sync_boi_endpoint():
+        with get_conn(db_path) as conn:
+            try:
+                fx_res = sync_boi_rates_on_demand(conn)
+                update_settings(conn, {"fx_spread_mode": "boi"})
+                return {"status": "ok", "fx_sync": fx_res}
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Failed to reach Bank of Israel API: {exc}") from exc
+
+    @app.put("/api/settings")
+    def put_settings(payload: SettingsUpdate):
+        updates: dict[str, str] = {}
+        if payload.fx_spread_mode is not None:
+            if payload.fx_spread_mode not in ("boi", "manual"):
+                raise HTTPException(status_code=400, detail="fx_spread_mode must be 'boi' or 'manual'.")
+            updates["fx_spread_mode"] = payload.fx_spread_mode
+        if payload.fx_manual_agorot is not None:
+            if not (0 <= payload.fx_manual_agorot <= 50):
+                raise HTTPException(status_code=400, detail="fx_manual_agorot must be between 0 and 50.")
+            updates["fx_manual_agorot"] = str(payload.fx_manual_agorot)
+
+        with get_conn(db_path) as conn:
+            if updates.get("fx_spread_mode") == "boi":
+                if not conn.execute("SELECT 1 FROM fx_rates WHERE source = 'boi' LIMIT 1").fetchone():
+                    try:
+                        sync_boi_rates_on_demand(conn)
+                    except Exception:
+                        pass
+            return {"status": "ok", "settings": update_settings(conn, updates)}
+
+    return app
+
+
+app = create_app()

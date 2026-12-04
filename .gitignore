@@ -1,0 +1,32 @@
+# Python & uv virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Test & linter caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local SQLite databases & journals (rebuilt automatically from data/*.xlsx)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Personal IBI Excel exports (comment out the next two lines if you want to commit .xlsx files to your private repo)
+data/*.xlsx
+data/*.xls
+!data/.gitkeep
+~$*.xlsx
+
+# Environment & IDE files
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
