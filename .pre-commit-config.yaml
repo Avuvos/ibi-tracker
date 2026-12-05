@@ -21,9 +21,14 @@ repos:
         # Check the project, not only the staged file, so a signature change
         # is caught in its callers. Tests are excluded via tool.ty.src.
         pass_filenames: false
-
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
+      # Python, not pre-commit-hooks .exe launchers. Windows blocks trailing-whitespace-fixer.exe.
       - id: trailing-whitespace
+        name: trim trailing whitespace
+        entry: uv run python scripts/text_fixes.py trailing-whitespace
+        language: system
+        types: [text]
       - id: end-of-file-fixer
+        name: fix end of files
+        entry: uv run python scripts/text_fixes.py end-of-file
+        language: system
+        types: [text]

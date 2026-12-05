@@ -5,7 +5,7 @@ Guidance for AI coding agents working in this repository.
 ## Commands & Environment
 
 - **Package manager:** `uv` with Python `>=3.12`.
-- **Windows Smart App Control quirk:** Unsigned `.exe` script wrappers in `.venv\Scripts\` (like `pytest.exe` or `uvicorn.exe`) are blocked by Windows Application Control. Always invoke via `python`:
+- **Windows Smart App Control quirk:** Unsigned `.exe` script wrappers in `.venv\Scripts\` (like `pytest.exe` or `uvicorn.exe`) and pre-commit hook launchers (like `trailing-whitespace-fixer.exe`) are blocked by Windows Application Control. Always invoke via `python`:
   - Install/sync: `uv sync --link-mode=copy`
   - Run server (`http://127.0.0.1:8000`): `uv run --no-sync python run.py`
   - Run tests: `uv run --no-sync python -m pytest -v`
