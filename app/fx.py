@@ -1,3 +1,5 @@
+"""Bank of Israel USD/ILS rates with a local IBI fallback."""
+
 import csv
 import io
 import sqlite3
@@ -10,10 +12,11 @@ import requests
 from app.db import get_settings, update_settings
 
 BOI_SDMX_URL = (
-    "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/"
-    "BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
+    "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
 )
 DEFAULT_SPREAD_ILS = 0.02
+MIN_IMPLIED_USD_ILS = 2.0
+MAX_IMPLIED_USD_ILS = 6.0
 
 
 def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
@@ -56,7 +59,7 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
     for r in conv_rows:
         exec_rate = float(r["tot_ils"]) / float(r["tot_usd"])
         est_mid = exec_rate - DEFAULT_SPREAD_ILS if r["sub_category"] == "BUY_USD" else exec_rate + DEFAULT_SPREAD_ILS
-        if 2.0 <= est_mid <= 6.0:
+        if MIN_IMPLIED_USD_ILS <= est_mid <= MAX_IMPLIED_USD_ILS:
             implied.append((r["date_iso"], round(est_mid, 4)))
 
     conn.executemany(
@@ -85,8 +88,8 @@ def _fetch_boi_range(start_iso: str, end_iso: str, timeout: float = 8.0) -> list
 
 
 def ensure_fx_rates(conn: sqlite3.Connection, force_refresh: bool = False) -> dict[str, int | str]:
-    """
-    Smart incremental Bank of Israel USD/ILS sync with automatic local IBI failover:
+    """Smart incremental Bank of Israel USD/ILS sync with automatic local IBI failover.
+
     - Tracks covered date window in SQLite settings so already-queried days are NEVER fetched twice.
     - Fetches only missing delta date ranges via `requests`.
     - Falls back seamlessly to `seed_local_fx_rates` when offline or unreachable.
@@ -109,8 +112,7 @@ def ensure_fx_rates(conn: sqlite3.Connection, force_refresh: bool = False) -> di
 
     req_start = date.fromisoformat(bounds["min_d"]) - timedelta(days=10)
     req_end = min(date.fromisoformat(bounds["max_d"]), date.today())
-    if req_end < req_start:
-        req_end = req_start
+    req_end = max(req_end, req_start)
 
     settings = get_settings(conn)
     cov_from_str = None if force_refresh else settings.get("boi_covered_from")
@@ -159,7 +161,8 @@ def ensure_fx_rates(conn: sqlite3.Connection, force_refresh: bool = False) -> di
 class FxLookup:
     """Fast in-memory as-of date lookup for USD/ILS rates."""
 
-    def __init__(self, rate_rows: list[tuple[str, float]], has_boi: bool = False):
+    def __init__(self, rate_rows: list[tuple[str, float]], has_boi: bool = False) -> None:
+        """Store rates sorted by date."""
         sorted_rows = sorted(rate_rows, key=lambda x: x[0])
         self.dates = [r[0] for r in sorted_rows]
         self.values = [r[1] for r in sorted_rows]
@@ -167,10 +170,12 @@ class FxLookup:
 
     @classmethod
     def from_conn(cls, conn: sqlite3.Connection) -> Self:
+        """Load cached USD/ILS rates from SQLite."""
         rows = conn.execute("SELECT date_iso, usd_ils, source FROM fx_rates ORDER BY date_iso").fetchall()
         return cls([(r["date_iso"], float(r["usd_ils"])) for r in rows], has_boi=any(r["source"] == "boi" for r in rows))
 
     def get(self, date_iso: str, default: float = 3.35) -> float:
+        """Return the USD/ILS rate on or before this date."""
         if not self.dates:
             return default
         idx = bisect_right(self.dates, date_iso) - 1

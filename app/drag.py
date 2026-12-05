@@ -1,3 +1,5 @@
+"""Broker fees, taxes, and the dashboard payload."""
+
 import sqlite3
 from collections import defaultdict
 from typing import Any
@@ -60,10 +62,11 @@ def compute_broker_drag(
     manual_agorot: float,
     profit_ils: float,
 ) -> dict[str, Any]:
+    """Sum commissions, fees, interest, FX spread, dividend tax, and capital-gains tax."""
     comm = {"ils_native": 0.0, "usd_native": 0.0, "total_ils": 0.0, "total_usd": 0.0, "trade_count": 0}
     handling = {"total_ils": 0.0, "total_usd": 0.0, "count": 0}
     debit_int = {"total_ils": 0.0, "total_usd": 0.0, "count": 0}
-    credits = {"promo_bonus_ils": 0.0, "credit_interest_ils": 0.0}
+    account_credits = {"promo_bonus_ils": 0.0, "credit_interest_ils": 0.0}
     div = {"gross_usd": 0.0, "gross_ils": 0.0, "tax_usd": 0.0, "tax_ils": 0.0, "count": 0}
     fx_acc = {"usd_vol": 0.0, "ils_vol": 0.0, "ref_cost_ils": 0.0, "boi_ils": 0.0, "boi_usd": 0.0, "count": 0}
 
@@ -97,9 +100,9 @@ def compute_broker_drag(
             debit_int["total_ils"] += amt
             debit_int["total_usd"] += amt / rate
         elif sub == "CREDIT_INTEREST":
-            credits["credit_interest_ils"] += float(r["ils_amount"])
+            account_credits["credit_interest_ils"] += float(r["ils_amount"])
         elif cat == "PROMO_BONUS":
-            credits["promo_bonus_ils"] += float(r["ils_amount"])
+            account_credits["promo_bonus_ils"] += float(r["ils_amount"])
         elif cat == "FX_CONVERSION":
             usd_q, ils_v = abs(float(r["quantity"])), abs(float(r["ils_amount"]))
             fair = usd_q * rate
@@ -141,11 +144,19 @@ def compute_broker_drag(
     active_fx_usd = round(fx_acc["boi_usd"] if fx_mode == "boi" else manual_usd, 2)
 
     cgt_keys = (
-        "paid_cash_ils", "refund_cash_ils", "settled_net_ils", "settled_net_usd",
-        "accrued_payable_ils", "shields_accrued_ils", "pending_unpaid_ils",
-        "pending_unpaid_usd", "unused_shield_ils", "combined_ils", "combined_usd",
+        "paid_cash_ils",
+        "refund_cash_ils",
+        "settled_net_ils",
+        "settled_net_usd",
+        "accrued_payable_ils",
+        "shields_accrued_ils",
+        "pending_unpaid_ils",
+        "pending_unpaid_usd",
+        "unused_shield_ils",
+        "combined_ils",
+        "combined_usd",
     )
-    cgt = {k: 0.0 for k in cgt_keys}
+    cgt = dict.fromkeys(cgt_keys, 0.0)
     for yr_rows in tx_by_year.values():
         yr_cgt = _compute_cgt_for_year(yr_rows, fx)
         for k in cgt_keys:
@@ -198,14 +209,15 @@ def compute_broker_drag(
         },
         "capital_gains_tax": cgt,
         "account_credits": {
-            "promo_bonus_ils": round(credits["promo_bonus_ils"], 2),
-            "credit_interest_ils": round(credits["credit_interest_ils"], 2),
-            "total_ils": round(credits["promo_bonus_ils"] + credits["credit_interest_ils"], 2),
+            "promo_bonus_ils": round(account_credits["promo_bonus_ils"], 2),
+            "credit_interest_ils": round(account_credits["credit_interest_ils"], 2),
+            "total_ils": round(account_credits["promo_bonus_ils"] + account_credits["credit_interest_ils"], 2),
         },
     }
 
 
 def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict[str, Any]:
+    """Build the dashboard payload for one year or the full history."""
     settings = get_settings(conn)
     fx_mode = settings.get("fx_spread_mode", "boi")
     try:
@@ -231,15 +243,15 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
 
     tx_up_to = [r for r in all_tx if (year is None or int(r["year"]) <= year)]
     latest_um = conn.execute(
-        "SELECT * FROM usd_movements" + (" WHERE year <= ?" if year is not None else "") + " ORDER BY date_iso DESC, chrono_order DESC, id DESC LIMIT 1",
+        "SELECT * FROM usd_movements"
+        + (" WHERE year <= ?" if year is not None else "")
+        + " ORDER BY date_iso DESC, chrono_order DESC, id DESC LIMIT 1",
         (year,) if year is not None else (),
     ).fetchone()
     positions = reconstruct_positions(tx_up_to, latest_um_row=latest_um)
     profit_attribution = compute_profit_attribution(all_tx, fx, performance, broker_drag, positions, year)
 
-    imported_files = [
-        dict(r) for r in conn.execute("SELECT * FROM imported_files ORDER BY dominant_year DESC, file_kind ASC").fetchall()
-    ]
+    imported_files = [dict(r) for r in conn.execute("SELECT * FROM imported_files ORDER BY dominant_year DESC, file_kind ASC").fetchall()]
 
     return {
         "scope_year": year,

@@ -1,8 +1,12 @@
+"""Parse IBI cells and classify Hebrew operation types."""
+
 import re
 from datetime import date, datetime
-from typing import Any
+from typing import cast
 
 import pandas as pd
+
+type IbiCell = str | int | float | date | datetime | None
 
 INTERNAL_SYMBOLS = {"900", "99028", "9992983", "9993983", "9992985"}
 
@@ -21,7 +25,8 @@ DIRECT_TRADE_MAP = {
 }
 
 
-def parse_ibi_date(val: Any) -> tuple[str, str, int]:
+def parse_ibi_date(val: IbiCell) -> tuple[str, str, int]:
+    """Parse an IBI date cell into ISO, display text, and year."""
     if isinstance(val, (datetime, pd.Timestamp)):
         dt = val.date()
     elif isinstance(val, date):
@@ -31,24 +36,27 @@ def parse_ibi_date(val: Any) -> tuple[str, str, int]:
     return dt.isoformat(), dt.strftime("%d/%m/%Y"), dt.year
 
 
-def parse_currency(val: Any) -> str:
+def parse_currency(val: IbiCell) -> str:
+    """Map an IBI currency cell to USD or ILS."""
     s = str(val).strip()
     if s in ("$", "USD"):
         return "USD"
     return "ILS" if s in ("₪", "ILS", 'ש"ח', "שח", "") else s
 
 
-def parse_optional_float(val: Any) -> tuple[float | None, str]:
+def parse_optional_float(val: IbiCell) -> tuple[float | None, str]:
+    """Parse a numeric cell, keeping the raw text when it is blank."""
     raw = str(val).strip()
     if val is None or raw in ("", "-", "- ", " - ", "nan", "None") or pd.isna(val):
         return None, "-"
     try:
-        return float(str(val).replace(",", "").strip() if isinstance(val, str) else val), raw
+        return float(str(val).replace(",", "").strip() if isinstance(val, str) else cast("int | float", val)), raw
     except (TypeError, ValueError):
         return None, raw
 
 
 def extract_clean_ticker(security_name: str, symbol: str) -> str:
+    """Return the tradable ticker, or empty for internal and dividend symbols."""
     if security_name.startswith(("דיב/", "מסח/")):
         inner = re.sub(r"^(דיב/|מסח/)\s*", "", security_name).strip()
         return re.sub(r"\s+US$", "", inner).strip()

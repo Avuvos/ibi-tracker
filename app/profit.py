@@ -1,3 +1,5 @@
+"""Additive profit attribution for the IBI account."""
+
 import sqlite3
 from collections import defaultdict
 from typing import Any
@@ -13,8 +15,8 @@ def compute_profit_attribution(
     positions: dict[str, Any],
     year: int | None,
 ) -> dict[str, Any]:
-    """
-    Decompose Overall Net Profit (ILS) into exact additive components with zero double-counting:
+    """Decompose Overall Net Profit (ILS) into exact additive components with zero double-counting.
+
       Realized Gross Trading Gains
     + Unrealized Open Equity Gains
     + Gross Dividends
@@ -80,8 +82,8 @@ def compute_profit_attribution(
     div_gross_usd = float(broker_drag["dividend_tax"]["gross_dividends_usd"])
     div_count = int(broker_drag["dividend_tax"]["dividend_count"])
 
-    credits = broker_drag["account_credits"]
-    credits_ils = float(credits["total_ils"])
+    account_credits = broker_drag["account_credits"]
+    credits_ils = float(account_credits["total_ils"])
     drag_ils = float(broker_drag["total_drag_ils"])
 
     fx_impact_ils = round(net_profit_ils - (net_profit_usd * latest_fx), 2) if performance["has_timeline"] else 0.0
@@ -116,8 +118,8 @@ def compute_profit_attribution(
         },
         "account_credits": {
             "ils": credits_ils,
-            "promo_bonus_ils": float(credits["promo_bonus_ils"]),
-            "credit_interest_ils": float(credits["credit_interest_ils"]),
+            "promo_bonus_ils": float(account_credits["promo_bonus_ils"]),
+            "credit_interest_ils": float(account_credits["credit_interest_ils"]),
         },
         "fx_currency_impact": {
             "ils": fx_impact_ils,

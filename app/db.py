@@ -1,5 +1,7 @@
+"""SQLite schema and settings for the IBI ledger."""
+
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -100,6 +102,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Create the SQLite schema and default settings if they are missing."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with get_conn(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
@@ -110,7 +113,8 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
 
 
 @contextmanager
-def get_conn(db_path: Path = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
+def get_conn(db_path: Path = DEFAULT_DB_PATH) -> Generator[sqlite3.Connection, None, None]:
+    """Open a connection that commits on success and rolls back on error."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
@@ -125,10 +129,12 @@ def get_conn(db_path: Path = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
 
 
 def get_settings(conn: sqlite3.Connection) -> dict[str, str]:
+    """Return the settings table as a key-value map."""
     return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
 
 
 def update_settings(conn: sqlite3.Connection, updates: dict[str, str]) -> dict[str, str]:
+    """Upsert settings and return the updated map."""
     conn.executemany(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [(k, str(v)) for k, v in updates.items()],

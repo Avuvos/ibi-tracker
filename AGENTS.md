@@ -9,6 +9,7 @@ Guidance for AI coding agents working in this repository.
   - Install/sync: `uv sync --link-mode=copy`
   - Run server (`http://127.0.0.1:8000`): `uv run --no-sync python run.py`
   - Run tests: `uv run --no-sync python -m pytest -v`
+- Run pre-commit: `uv run pre-commit run --all-files`
 
 ## Architecture
 

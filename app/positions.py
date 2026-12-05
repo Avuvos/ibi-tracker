@@ -1,12 +1,18 @@
+"""Replay the ledger into cash balances and holdings."""
+
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.fx import FxLookup
 
+SHARE_DUST = 1e-6
+
 
 @dataclass
 class PositionAcc:
+    """Running share, cost, and dividend totals for one ticker."""
+
     ticker: str
     security_name: str
     market: str
@@ -31,6 +37,7 @@ class LedgerReplayState:
     positions: dict[str, PositionAcc] = field(default_factory=dict)
 
     def apply(self, r: sqlite3.Row) -> None:
+        """Replay one ledger row into cash and holdings."""
         self.last_date_display = r["date_display"]
         self.last_date_iso = r["date_iso"]
         self.ils_cash = round(self.ils_cash + float(r["ils_amount"]), 2)
@@ -80,12 +87,14 @@ class LedgerReplayState:
             pos.dividends_tax += abs(float(r["fx_amount"]) if r["currency"] == "USD" else float(r["ils_amount"]))
 
     def total_cost_value_ils(self, usd_ils_rate: float) -> float:
+        """Mark cash and cost basis to ILS at the given rate."""
         tase_cost = sum(p.cost_basis for p in self.positions.values() if p.currency == "ILS")
         us_cost = sum(p.cost_basis for p in self.positions.values() if p.currency == "USD")
         return round(self.ils_cash + tase_cost + (self.usd_cash + us_cost) * usd_ils_rate, 2)
 
 
 def reconstruct_positions(tx_rows: list[sqlite3.Row], latest_um_row: sqlite3.Row | None = None) -> dict[str, Any]:
+    """Replay the ledger into open and closed positions."""
     state = LedgerReplayState()
     for r in tx_rows:
         state.apply(r)
@@ -98,7 +107,7 @@ def reconstruct_positions(tx_rows: list[sqlite3.Row], latest_um_row: sqlite3.Row
 
     open_positions, closed_positions = [], []
     for p in state.positions.values():
-        avg_cost = (p.cost_basis / p.shares) if p.shares > 1e-6 else 0.0
+        avg_cost = (p.cost_basis / p.shares) if p.shares > SHARE_DUST else 0.0
         entry = {
             "ticker": p.ticker,
             "security_name": p.security_name,
@@ -113,7 +122,7 @@ def reconstruct_positions(tx_rows: list[sqlite3.Row], latest_um_row: sqlite3.Row
             "commissions": round(p.commissions, 2),
             "last_trade_price": p.last_trade_price,
         }
-        (open_positions if entry["shares"] > 1e-6 else closed_positions).append(entry)
+        (open_positions if entry["shares"] > SHARE_DUST else closed_positions).append(entry)
 
     open_positions.sort(key=lambda x: x["cost_basis"], reverse=True)
     closed_positions.sort(key=lambda x: abs(x["realized_pnl"]), reverse=True)
@@ -136,6 +145,7 @@ def query_transactions(
     search: str | None = None,
     include_memos: bool = False,
 ) -> list[dict[str, Any]]:
+    """Return filtered ledger rows with the Bank of Israel rate for each date."""
     fx = FxLookup.from_conn(conn)
     clauses, params = ["1=1"], []
 

@@ -1,7 +1,10 @@
+"""Idempotent importers for the three IBI Excel exports."""
+
 import hashlib
 import io
 import re
 import sqlite3
+from contextlib import suppress
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -17,14 +20,34 @@ from app.classify import (
 )
 from app.db import DATA_DIR
 
+CANONICAL_FILE_GAP_DAYS = 7
+
 TX_REQUIRED_COLS = {
-    "תאריך", "סוג פעולה", "שם נייר", "מס' נייר / סימבול", "כמות", "שער ביצוע",
-    "מטבע", "עמלת פעולה", "עמלות נלוות", 'תמורה במט"ח', "תמורה בשקלים",
-    "יתרה שקלית", "אומדן מס רווחי הון",
+    "תאריך",
+    "סוג פעולה",
+    "שם נייר",
+    "מס' נייר / סימבול",
+    "כמות",
+    "שער ביצוע",
+    "מטבע",
+    "עמלת פעולה",
+    "עמלות נלוות",
+    'תמורה במט"ח',
+    "תמורה בשקלים",
+    "יתרה שקלית",
+    "אומדן מס רווחי הון",
 }
 UM_REQUIRED_COLS = {
-    "תאריך", "סוג פעולה", "שם נייר", "סימבול", "כמות",
-    "שער מחיר", "עמלה פעולה", "עמלות נלוות", 'תמורה במט"ח', "יתרה במטבע",
+    "תאריך",
+    "סוג פעולה",
+    "שם נייר",
+    "סימבול",
+    "כמות",
+    "שער מחיר",
+    "עמלה פעולה",
+    "עמלות נלוות",
+    'תמורה במט"ח',
+    "יתרה במטבע",
 }
 PF_REQUIRED_COLS = {"תאריך", "ערך החשבון", "נומינלית", "הפקדה/משיכה"}
 
@@ -96,12 +119,10 @@ def _maybe_save_canonical(content: bytes, file_kind: str, year: int, new_min_dat
     canonical_name = f"{file_kind}_{year}.xlsx"
     target = canonical_dir / canonical_name
     if target.exists():
-        try:
+        with suppress(Exception):
             existing_dates = [parse_ibi_date(v)[0] for v in pd.read_excel(target, usecols=["תאריך"])["תאריך"].dropna()]
-            if existing_dates and (date.fromisoformat(new_min_date) - date.fromisoformat(min(existing_dates))).days > 7:
+            if existing_dates and (date.fromisoformat(new_min_date) - date.fromisoformat(min(existing_dates))).days > CANONICAL_FILE_GAP_DAYS:
                 return canonical_name
-        except Exception:
-            pass
     target.write_bytes(content)
     return canonical_name
 
@@ -124,9 +145,7 @@ def _finalize_import(
 
     table = KIND_TO_TABLE[file_kind]
     actual_cnt = (
-        conn.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE year = ?", (dominant_year,)).fetchone()["cnt"]
-        if is_single_year
-        else row_count
+        conn.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE year = ?", (dominant_year,)).fetchone()["cnt"] if is_single_year else row_count
     )
 
     conn.execute(
@@ -185,11 +204,34 @@ def _import_transactions(
         est_cgt = float(r["אומדן מס רווחי הון"] or 0.0)
 
         cat, sub_cat, usd_delta, is_memo = classify_transaction(op_type, sec_name, symbol, currency, qty, fx_amt, ils_amt)
-        rows.append((
-            date_iso, date_display, yr, chrono_idx, op_type, sec_name, symbol, ticker,
-            qty, exec_price, exec_price_raw, currency, comm, anc_fee, round(comm + anc_fee, 4),
-            fx_amt, ils_amt, usd_delta, ils_bal, est_cgt, cat, sub_cat, int(is_memo), saved_name,
-        ))
+        rows.append(
+            (
+                date_iso,
+                date_display,
+                yr,
+                chrono_idx,
+                op_type,
+                sec_name,
+                symbol,
+                ticker,
+                qty,
+                exec_price,
+                exec_price_raw,
+                currency,
+                comm,
+                anc_fee,
+                round(comm + anc_fee, 4),
+                fx_amt,
+                ils_amt,
+                usd_delta,
+                ils_bal,
+                est_cgt,
+                cat,
+                sub_cat,
+                int(is_memo),
+                saved_name,
+            )
+        )
 
     conn.execute("DELETE FROM transactions WHERE date_iso BETWEEN ? AND ?", (min_date, max_date))
     conn.executemany(
@@ -223,14 +265,24 @@ def _import_usd_movements(
 
         sym_raw = r["סימבול"]
         price_or_rate, _ = parse_optional_float(r["שער מחיר"])
-        rows.append((
-            date_iso, date_display, yr, chrono_idx,
-            str(r["סוג פעולה"]).strip(), str(r["שם נייר"]).strip(),
-            "" if pd.isna(sym_raw) else str(sym_raw).strip(),
-            float(r["כמות"] or 0.0), price_or_rate,
-            float(r["עמלה פעולה"] or 0.0), float(r["עמלות נלוות"] or 0.0),
-            float(r['תמורה במט"ח'] or 0.0), float(r["יתרה במטבע"] or 0.0), saved_name,
-        ))
+        rows.append(
+            (
+                date_iso,
+                date_display,
+                yr,
+                chrono_idx,
+                str(r["סוג פעולה"]).strip(),
+                str(r["שם נייר"]).strip(),
+                "" if pd.isna(sym_raw) else str(sym_raw).strip(),
+                float(r["כמות"] or 0.0),
+                price_or_rate,
+                float(r["עמלה פעולה"] or 0.0),
+                float(r["עמלות נלוות"] or 0.0),
+                float(r['תמורה במט"ח'] or 0.0),
+                float(r["יתרה במטבע"] or 0.0),
+                saved_name,
+            )
+        )
 
     conn.execute("DELETE FROM usd_movements WHERE date_iso BETWEEN ? AND ?", (min_date, max_date))
     conn.executemany(

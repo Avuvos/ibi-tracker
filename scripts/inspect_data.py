@@ -1,15 +1,21 @@
+"""Print the shape and date span of each Excel file in data/."""
+
 import sys
+from io import TextIOWrapper
 from pathlib import Path
+
 import openpyxl
 import pandas as pd
 
-sys.stdout.reconfigure(encoding="utf-8")
+if isinstance(sys.stdout, TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 
 
 def inspect_data_folder() -> None:
+    """Print sheet shape and date span for each Excel file in data/."""
     xlsx_files = sorted(DATA_DIR.glob("*.xlsx"))
     print("=" * 90)
     print(f"FOUND {len(xlsx_files)} EXCEL FILES IN {DATA_DIR}:")

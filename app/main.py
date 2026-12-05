@@ -1,5 +1,9 @@
+"""FastAPI routes for the local IBI dashboard."""
+
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -13,9 +17,12 @@ from app.importer import import_excel_bytes, sync_workspace_excel_files
 from app.positions import query_transactions
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_FX_MANUAL_AGOROT = 50
 
 
 class SettingsUpdate(BaseModel):
+    """Partial update for FX spread mode and the manual agorot override."""
+
     fx_spread_mode: str | None = None
     fx_manual_agorot: float | None = None
 
@@ -25,8 +32,10 @@ def create_app(
     data_dir: Path = DATA_DIR,
     auto_sync_on_startup: bool = True,
 ) -> FastAPI:
+    """Build the FastAPI app bound to a database and data directory."""
+
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         init_db(db_path)
         if auto_sync_on_startup:
             with get_conn(db_path) as conn:
@@ -40,11 +49,11 @@ def create_app(
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     @app.get("/", include_in_schema=False)
-    def serve_index():
+    def serve_index() -> FileResponse:
         return FileResponse(str(STATIC_DIR / "index.html"))
 
     @app.get("/api/dashboard")
-    def get_dashboard(year: int | None = Query(default=None)):
+    def get_dashboard(year: int | None = Query(default=None)) -> dict[str, Any]:
         with get_conn(db_path) as conn:
             return compute_dashboard(conn, year=year)
 
@@ -55,7 +64,7 @@ def create_app(
         currency: str | None = Query(default=None),
         search: str | None = Query(default=None),
         include_memos: bool = Query(default=False),
-    ):
+    ) -> dict[str, Any]:
         with get_conn(db_path) as conn:
             rows = query_transactions(conn, year=year, category=category, currency=currency, search=search, include_memos=include_memos)
             memo_count = conn.execute(
@@ -66,7 +75,7 @@ def create_app(
             return {"count": len(rows), "hidden_memo_count": memo_count, "transactions": rows}
 
     @app.post("/api/upload")
-    async def upload_excel_files(files: list[UploadFile] = File(...)):
+    async def upload_excel_files(files: list[UploadFile] = File(...)) -> dict[str, Any]:
         if not files:
             raise HTTPException(status_code=400, detail="No files provided.")
 
@@ -85,7 +94,7 @@ def create_app(
         return {"status": "ok", "imported": imported, "fx_sync": fx_status}
 
     @app.post("/api/resync")
-    def resync_workspace():
+    def resync_workspace() -> dict[str, Any]:
         with get_conn(db_path) as conn:
             return {
                 "status": "ok",
@@ -94,7 +103,7 @@ def create_app(
             }
 
     @app.post("/api/sync-boi")
-    def sync_boi_endpoint():
+    def sync_boi_endpoint() -> dict[str, Any]:
         with get_conn(db_path) as conn:
             fx_res = ensure_fx_rates(conn, force_refresh=True)
             if fx_res["status"] == "local_failover":
@@ -103,15 +112,15 @@ def create_app(
             return {"status": "ok", "fx_sync": fx_res}
 
     @app.put("/api/settings")
-    def put_settings(payload: SettingsUpdate):
+    def put_settings(payload: SettingsUpdate) -> dict[str, Any]:
         updates: dict[str, str] = {}
         if payload.fx_spread_mode is not None:
             if payload.fx_spread_mode not in ("boi", "manual"):
                 raise HTTPException(status_code=400, detail="fx_spread_mode must be 'boi' or 'manual'.")
             updates["fx_spread_mode"] = payload.fx_spread_mode
         if payload.fx_manual_agorot is not None:
-            if not (0 <= payload.fx_manual_agorot <= 50):
-                raise HTTPException(status_code=400, detail="fx_manual_agorot must be between 0 and 50.")
+            if not (0 <= payload.fx_manual_agorot <= MAX_FX_MANUAL_AGOROT):
+                raise HTTPException(status_code=400, detail=f"fx_manual_agorot must be between 0 and {MAX_FX_MANUAL_AGOROT}.")
             updates["fx_manual_agorot"] = str(payload.fx_manual_agorot)
 
         with get_conn(db_path) as conn:

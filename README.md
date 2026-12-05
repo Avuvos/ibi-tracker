@@ -30,4 +30,7 @@ uv run python run.py
 
 # Run automated tests
 uv run python -m pytest -v
+
+# Lint, format, and type-check
+uv run pre-commit run --all-files
 ```

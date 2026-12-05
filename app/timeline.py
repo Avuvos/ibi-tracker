@@ -1,3 +1,5 @@
+"""Bank-transfer valuation and portfolio value series."""
+
 import sqlite3
 from collections import defaultdict
 from typing import Any
@@ -52,11 +54,8 @@ def compute_transfers_and_timeline(
     fx: FxLookup,
     year: int | None,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    tl_dep_by_date = {
-        r["date_iso"]: float(r["deposit_withdrawal_ils"])
-        for r in all_pf
-        if float(r["deposit_withdrawal_ils"]) != 0.0
-    }
+    """Build net transfers, portfolio value, and the chart series."""
+    tl_dep_by_date = {r["date_iso"]: float(r["deposit_withdrawal_ils"]) for r in all_pf if float(r["deposit_withdrawal_ils"]) != 0.0}
     transfer_vals = compute_transfer_valuations(all_tx, tl_dep_by_date, fx)
 
     ils_bank_ils = usd_wire_usd = usd_wire_ils = 0.0
@@ -197,21 +196,23 @@ def _build_mtm_series(
             usd_ret = ((port_usd - base_usd) / base_usd) * 100.0 if base_usd > 0 else 0.0
         prev_port_usd = port_usd
 
-        series.append({
-            "date_iso": dt,
-            "date_display": r["date_display"],
-            "portfolio_ils": port_ils,
-            "invested_ils": cum_ils,
-            "profit_ils": round(port_ils - cum_ils, 2),
-            "portfolio_usd": port_usd,
-            "invested_usd": cum_usd,
-            "profit_usd": round(port_usd - cum_usd, 2),
-            "daily_return_pct": round(nom_ret, 2),
-            "daily_return_usd_pct": round(usd_ret, 2),
-            "transfer_ils": round(dep_ils, 2),
-            "transfer_usd": round(dep_usd, 2),
-            "usd_ils_rate": round(rate, 4),
-        })
+        series.append(
+            {
+                "date_iso": dt,
+                "date_display": r["date_display"],
+                "portfolio_ils": port_ils,
+                "invested_ils": cum_ils,
+                "profit_ils": round(port_ils - cum_ils, 2),
+                "portfolio_usd": port_usd,
+                "invested_usd": cum_usd,
+                "profit_usd": round(port_usd - cum_usd, 2),
+                "daily_return_pct": round(nom_ret, 2),
+                "daily_return_usd_pct": round(usd_ret, 2),
+                "transfer_ils": round(dep_ils, 2),
+                "transfer_usd": round(dep_usd, 2),
+                "usd_ils_rate": round(rate, 4),
+            }
+        )
     return series, start_ils, start_usd, round((twr_factor - 1.0) * 100.0, 2)
 
 
@@ -252,19 +253,21 @@ def _build_cost_basis_series(
         cum_usd = round(cum_usd + day_dep_usd, 2)
         val_ils = replay.total_cost_value_ils(rate)
         val_usd = round(val_ils / rate, 2)
-        series.append({
-            "date_iso": dt,
-            "date_display": by_date[dt][-1]["date_display"],
-            "portfolio_ils": val_ils,
-            "invested_ils": cum_ils,
-            "profit_ils": round(val_ils - cum_ils, 2),
-            "portfolio_usd": val_usd,
-            "invested_usd": cum_usd,
-            "profit_usd": round(val_usd - cum_usd, 2),
-            "daily_return_pct": 0.0,
-            "daily_return_usd_pct": 0.0,
-            "transfer_ils": round(day_dep_ils, 2),
-            "transfer_usd": round(day_dep_usd, 2),
-            "usd_ils_rate": round(rate, 4),
-        })
+        series.append(
+            {
+                "date_iso": dt,
+                "date_display": by_date[dt][-1]["date_display"],
+                "portfolio_ils": val_ils,
+                "invested_ils": cum_ils,
+                "profit_ils": round(val_ils - cum_ils, 2),
+                "portfolio_usd": val_usd,
+                "invested_usd": cum_usd,
+                "profit_usd": round(val_usd - cum_usd, 2),
+                "daily_return_pct": 0.0,
+                "daily_return_usd_pct": 0.0,
+                "transfer_ils": round(day_dep_ils, 2),
+                "transfer_usd": round(day_dep_usd, 2),
+                "usd_ils_rate": round(rate, 4),
+            }
+        )
     return series, start_ils, start_usd
