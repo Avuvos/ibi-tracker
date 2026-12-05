@@ -11,9 +11,7 @@ import requests
 
 from app.db import get_settings, update_settings
 
-BOI_SDMX_URL = (
-    "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
-)
+BOI_SDMX_URL = "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
 DEFAULT_SPREAD_ILS = 0.02
 MIN_IMPLIED_USD_ILS = 2.0
 MAX_IMPLIED_USD_ILS = 6.0
@@ -140,8 +138,7 @@ def ensure_fx_rates(conn: sqlite3.Connection, force_refresh: bool = False) -> di
             rates = _fetch_boi_range(start_d.isoformat(), end_d.isoformat())
             if rates:
                 conn.executemany(
-                    "INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'boi') "
-                    "ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = 'boi'",
+                    "INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'boi') ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = 'boi'",
                     rates,
                 )
                 fetched += len(rates)

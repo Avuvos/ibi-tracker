@@ -58,6 +58,33 @@ KIND_TO_TABLE = {
 }
 
 
+def _cell_float(val: object) -> float:
+    """Parse an IBI amount. Blanks are zero.
+
+    IBI writes US thousands separators (``1,234.56``), not a decimal comma.
+    """
+    if val is None or (not isinstance(val, str) and pd.isna(val)):
+        return 0.0
+    if isinstance(val, str):
+        raw = val.replace(",", "").strip()
+        if raw in {"", "-"}:
+            return 0.0
+        return float(raw)
+    if isinstance(val, int | float):
+        return float(val)
+    return float(str(val).replace(",", "").strip())
+
+
+def _cell_symbol(val: object) -> str:
+    """Normalize a symbol cell: blanks become empty and ``99028.0`` becomes ``99028``."""
+    if val is None or pd.isna(val):
+        return ""
+    if isinstance(val, int | float):
+        as_float = float(val)
+        return str(int(as_float)) if as_float.is_integer() else str(as_float)
+    return str(val).strip()
+
+
 def import_excel_bytes(
     conn: sqlite3.Connection,
     filename: str,
@@ -81,9 +108,7 @@ def import_excel_bytes(
     if PF_REQUIRED_COLS.issubset(col_set):
         return _import_portfolio(conn, df, filename, content, sha256, save_canonical, canonical_dir)
 
-    raise ValueError(
-        f"Unrecognized Excel columns in '{filename}'. Expected IBI תנועות בחשבון (13 cols), תנועות במט\"ח (10 cols), or ערך החשבון (4 cols)."
-    )
+    raise ValueError(f"Unrecognized Excel columns in '{filename}'. Expected IBI תנועות בחשבון (13 cols), תנועות במט\"ח (10 cols), or ערך החשבון (4 cols).")
 
 
 def _prepare_file_dates(
@@ -144,9 +169,7 @@ def _finalize_import(
     eff_max = max(max_date, existing["max_date"]) if existing else max_date
 
     table = KIND_TO_TABLE[file_kind]
-    actual_cnt = (
-        conn.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE year = ?", (dominant_year,)).fetchone()["cnt"] if is_single_year else row_count
-    )
+    actual_cnt = conn.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE year = ?", (dominant_year,)).fetchone()["cnt"] if is_single_year else row_count
 
     conn.execute(
         """
@@ -170,12 +193,8 @@ def _finalize_import(
     }
 
 
-def _import_transactions(
-    conn: sqlite3.Connection, df: pd.DataFrame, filename: str, content: bytes, sha256: str, save_canonical: bool, canonical_dir: Path
-) -> dict[str, Any]:
-    parsed_dates, dominant_year, min_date, max_date, saved_name, is_single_year = _prepare_file_dates(
-        df, "transactions", filename, content, save_canonical, canonical_dir
-    )
+def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, filename: str, content: bytes, sha256: str, save_canonical: bool, canonical_dir: Path) -> dict[str, Any]:
+    parsed_dates, dominant_year, min_date, max_date, saved_name, is_single_year = _prepare_file_dates(df, "transactions", filename, content, save_canonical, canonical_dir)
     records = df.to_dict(orient="records")
     day_counter: dict[str, int] = {}
     rows: list[tuple[Any, ...]] = []
@@ -189,19 +208,18 @@ def _import_transactions(
 
         op_type = str(r["סוג פעולה"]).strip()
         sec_name = str(r["שם נייר"]).strip()
-        sym_raw = r["מס' נייר / סימבול"]
-        symbol = str(int(sym_raw)) if isinstance(sym_raw, float) and not pd.isna(sym_raw) and sym_raw.is_integer() else str(sym_raw).strip()
+        symbol = _cell_symbol(r["מס' נייר / סימבול"])
         ticker = extract_clean_ticker(sec_name, symbol)
 
-        qty = float(r["כמות"] or 0.0)
+        qty = _cell_float(r["כמות"])
         exec_price, exec_price_raw = parse_optional_float(r["שער ביצוע"])
         currency = parse_currency(r["מטבע"])
-        comm = float(r["עמלת פעולה"] or 0.0)
-        anc_fee = float(r["עמלות נלוות"] or 0.0)
-        fx_amt = float(r['תמורה במט"ח'] or 0.0)
-        ils_amt = float(r["תמורה בשקלים"] or 0.0)
-        ils_bal = float(r["יתרה שקלית"] or 0.0)
-        est_cgt = float(r["אומדן מס רווחי הון"] or 0.0)
+        comm = _cell_float(r["עמלת פעולה"])
+        anc_fee = _cell_float(r["עמלות נלוות"])
+        fx_amt = _cell_float(r['תמורה במט"ח'])
+        ils_amt = _cell_float(r["תמורה בשקלים"])
+        ils_bal = _cell_float(r["יתרה שקלית"])
+        est_cgt = _cell_float(r["אומדן מס רווחי הון"])
 
         cat, sub_cat, usd_delta, is_memo = classify_transaction(op_type, sec_name, symbol, currency, qty, fx_amt, ils_amt)
         rows.append(
@@ -247,12 +265,8 @@ def _import_transactions(
     return _finalize_import(conn, "transactions", dominant_year, is_single_year, saved_name, len(rows), min_date, max_date, sha256)
 
 
-def _import_usd_movements(
-    conn: sqlite3.Connection, df: pd.DataFrame, filename: str, content: bytes, sha256: str, save_canonical: bool, canonical_dir: Path
-) -> dict[str, Any]:
-    parsed_dates, dominant_year, min_date, max_date, saved_name, is_single_year = _prepare_file_dates(
-        df, "usd_movements", filename, content, save_canonical, canonical_dir
-    )
+def _import_usd_movements(conn: sqlite3.Connection, df: pd.DataFrame, filename: str, content: bytes, sha256: str, save_canonical: bool, canonical_dir: Path) -> dict[str, Any]:
+    parsed_dates, dominant_year, min_date, max_date, saved_name, is_single_year = _prepare_file_dates(df, "usd_movements", filename, content, save_canonical, canonical_dir)
     records = df.to_dict(orient="records")
     day_counter: dict[str, int] = {}
     rows: list[tuple[Any, ...]] = []
@@ -263,7 +277,6 @@ def _import_usd_movements(
         chrono_idx = day_counter.get(date_iso, 0)
         day_counter[date_iso] = chrono_idx + 1
 
-        sym_raw = r["סימבול"]
         price_or_rate, _ = parse_optional_float(r["שער מחיר"])
         rows.append(
             (
@@ -273,13 +286,13 @@ def _import_usd_movements(
                 chrono_idx,
                 str(r["סוג פעולה"]).strip(),
                 str(r["שם נייר"]).strip(),
-                "" if pd.isna(sym_raw) else str(sym_raw).strip(),
-                float(r["כמות"] or 0.0),
+                _cell_symbol(r["סימבול"]),
+                _cell_float(r["כמות"]),
                 price_or_rate,
-                float(r["עמלה פעולה"] or 0.0),
-                float(r["עמלות נלוות"] or 0.0),
-                float(r['תמורה במט"ח'] or 0.0),
-                float(r["יתרה במטבע"] or 0.0),
+                _cell_float(r["עמלה פעולה"]),
+                _cell_float(r["עמלות נלוות"]),
+                _cell_float(r['תמורה במט"ח']),
+                _cell_float(r["יתרה במטבע"]),
                 saved_name,
             )
         )
@@ -297,20 +310,16 @@ def _import_usd_movements(
     return _finalize_import(conn, "usd_movements", dominant_year, is_single_year, saved_name, len(rows), min_date, max_date, sha256)
 
 
-def _import_portfolio(
-    conn: sqlite3.Connection, df: pd.DataFrame, filename: str, content: bytes, sha256: str, save_canonical: bool, canonical_dir: Path
-) -> dict[str, Any]:
-    parsed_dates, dominant_year, min_date, max_date, saved_name, is_single_year = _prepare_file_dates(
-        df, "portfolio", filename, content, save_canonical, canonical_dir
-    )
+def _import_portfolio(conn: sqlite3.Connection, df: pd.DataFrame, filename: str, content: bytes, sha256: str, save_canonical: bool, canonical_dir: Path) -> dict[str, Any]:
+    parsed_dates, dominant_year, min_date, max_date, saved_name, is_single_year = _prepare_file_dates(df, "portfolio", filename, content, save_canonical, canonical_dir)
     anchor_rows: list[tuple[Any, ...]] = []
     regular_rows: list[tuple[Any, ...]] = []
 
     for idx, r in enumerate(df.to_dict(orient="records")):
         date_iso, date_display, yr = parsed_dates[idx]
-        acct_val = float(r["ערך החשבון"] or 0.0)
-        nom_ret = float(r["נומינלית"] or 0.0)
-        dep_wd = float(r["הפקדה/משיכה"] or 0.0)
+        acct_val = _cell_float(r["ערך החשבון"])
+        nom_ret = _cell_float(r["נומינלית"])
+        dep_wd = _cell_float(r["הפקדה/משיכה"])
         is_anchor = int(idx == 0 and yr < dominant_year and nom_ret == 0.0 and dep_wd == 0.0)
         tup = (date_iso, date_display, yr, acct_val, nom_ret, dep_wd, is_anchor, saved_name)
         (anchor_rows if is_anchor else regular_rows).append(tup)

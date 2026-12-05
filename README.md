@@ -28,7 +28,11 @@ uv sync --link-mode=copy
 # Run the web dashboard at http://127.0.0.1:8000
 uv run python run.py
 
-# Run automated tests
+# Synthetic tests. This is what CI runs, and it does not need data/*.xlsx.
+uv run python -m pytest -m "not requires_data" -v
+
+# Full suite. tests/test_tracker.py also checks this account's exports in data/.
+# Those two files are gitignored, so the module skips when they are absent.
 uv run python -m pytest -v
 
 # Lint, format, and type-check

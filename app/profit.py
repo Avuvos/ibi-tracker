@@ -88,13 +88,7 @@ def compute_profit_attribution(
 
     fx_impact_ils = round(net_profit_ils - (net_profit_usd * latest_fx), 2) if performance["has_timeline"] else 0.0
 
-    if performance["valuation_mode"] == "portfolio_mtm":
-        unrealized_ils = round(
-            net_profit_ils + drag_ils - realized_ils - div_gross_ils - credits_ils - fx_impact_ils,
-            2,
-        )
-    else:
-        unrealized_ils = 0.0
+    unrealized_ils = round(net_profit_ils + drag_ils - realized_ils - div_gross_ils - credits_ils - fx_impact_ils, 2) if performance["valuation_mode"] == "portfolio_mtm" else 0.0
 
     unrealized_usd = round(unrealized_ils / latest_fx, 2) if latest_fx > 0 else 0.0
 

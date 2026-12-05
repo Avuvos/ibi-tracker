@@ -1,0 +1,195 @@
+"""Dashboard routes: empty books, bad uploads, settings, and idempotent sync."""
+
+from pathlib import Path
+
+import requests
+from fastapi.testclient import TestClient
+from tests.support import TX_COLUMNS, excel_bytes, tx_row
+
+from app.main import create_app
+
+MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+BOI_CSV = "TIME_PERIOD,OBS_VALUE\n2020-01-01,4.0\n2025-01-15,4.0\n2026-12-31,4.0\n"
+
+
+class _Resp:
+    text = BOI_CSV
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+def _online(*_args: object, **_kwargs: object) -> _Resp:
+    return _Resp()
+
+
+def _offline(*_args: object, **_kwargs: object) -> None:
+    raise requests.ConnectionError("offline")
+
+
+def _app(tmp_path: Path, monkeypatch, *, auto_sync: bool = True, online: bool = True) -> tuple[TestClient, Path]:
+    monkeypatch.setattr(requests, "get", _online if online else _offline)
+    data = tmp_path / "data"
+    data.mkdir()
+    app = create_app(db_path=tmp_path / "api.db", data_dir=data, auto_sync_on_startup=auto_sync)
+    return TestClient(app), data
+
+
+def _activity() -> bytes:
+    rows = [
+        tx_row(**{"תאריך": "02/01/2025", "תמורה בשקלים": 1000}),
+        tx_row(**{"תאריך": "01/02/2025", "סוג פעולה": "דמי טיפול", "שם נייר": "דמי טיפול", "תמורה בשקלים": -10}),
+        tx_row(**{"תאריך": "01/03/2025", "סוג פעולה": "הפקדה", "שם נייר": "מס לשלם", "מס' נייר / סימבול": 9992983, "כמות": 40, "תמורה בשקלים": 0}),
+        tx_row(**{"תאריך": "01/04/2025", "סוג פעולה": "הטבה", "שם נייר": "Apple", "מס' נייר / סימבול": "AAPL", "כמות": 1, "מטבע": "$"}),
+        tx_row(**{"תאריך": "05/01/2026", "תמורה בשקלים": 40}),
+    ]
+    return excel_bytes(rows, TX_COLUMNS, newest_first=True)
+
+
+def test_empty_dashboard_does_not_touch_the_network(tmp_path: Path, monkeypatch) -> None:
+    def _explode(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("empty book must not fetch rates")
+
+    client, _data = _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(requests, "get", _explode)
+    with client:
+        dashboard = client.get("/api/dashboard").json()
+        ledger = client.get("/api/transactions").json()
+
+    assert dashboard["performance"]["valuation_mode"] == "empty"
+    assert dashboard["performance"]["profit_ils"] == 0
+    assert dashboard["timeline"] == []
+    assert dashboard["fx_source"] == "local_ibi_files"
+    assert ledger == {"count": 0, "hidden_memo_count": 0, "transactions": []}
+
+
+def test_upload_scopes_years_and_a_bad_file_rolls_the_batch_back(tmp_path: Path, monkeypatch) -> None:
+    client, _data = _app(tmp_path, monkeypatch)
+    good = excel_bytes([tx_row(**{"תמורה בשקלים": 500})], TX_COLUMNS, newest_first=True)
+    bad = excel_bytes([{"foo": 1}], ["foo"])
+    with client:
+        rejected = client.post("/api/upload", files=[("files", ("notes.txt", b"hi", "text/plain"))])
+        empty = client.post("/api/upload", files=[("files", ("empty.xlsx", excel_bytes([], TX_COLUMNS), MIME))])
+        mixed = client.post(
+            "/api/upload",
+            files=[
+                ("files", ("ok.xlsx", good, MIME)),
+                ("files", ("bad.xlsx", bad, MIME)),
+            ],
+        )
+        assert rejected.status_code == 400
+        assert "Unsupported" in rejected.json()["detail"]
+        assert empty.status_code == 400
+        assert mixed.status_code == 400
+        assert client.get("/api/dashboard").json()["transfers"]["net_transfers_ils"] == 0
+
+        uploaded = client.post("/api/upload", files=[("files", ("activity.xlsx", _activity(), MIME))])
+        assert uploaded.status_code == 200
+        again = client.post("/api/upload", files=[("files", ("activity.xlsx", _activity(), MIME))])
+        assert again.status_code == 200
+
+        entire = client.get("/api/dashboard").json()
+        y2025 = client.get("/api/dashboard?year=2025").json()
+        y2026 = client.get("/api/dashboard?year=2026").json()
+        visible = client.get("/api/transactions").json()
+        with_memos = client.get("/api/transactions?include_memos=true").json()
+        deposits = client.get("/api/transactions?category=DEPOSIT").json()
+        older = client.get("/api/transactions?year=2025").json()
+        newer = client.get("/api/transactions?year=2026").json()
+
+    assert entire["transfers"]["net_transfers_ils"] == 1040
+    assert entire["positions"]["ils_cash"] == 1030
+    assert entire["broker_drag"]["handling_fees"]["total_ils"] == 10
+    assert y2025["transfers"]["net_transfers_ils"] == 1000
+    assert y2025["positions"]["ils_cash"] == 990
+    assert y2025["broker_drag"]["handling_fees"]["total_ils"] == 10
+    assert y2026["transfers"]["net_transfers_ils"] == 40
+    assert y2026["broker_drag"]["handling_fees"]["total_ils"] == 0
+    assert visible["count"] == 4
+    assert visible["hidden_memo_count"] == 1
+    assert any(row["category"] == "STOCK_SPLIT" for row in visible["transactions"])
+    assert all(row["category"] != "TAX_MEMO" for row in visible["transactions"])
+    assert with_memos["count"] == 5
+    assert deposits["count"] == 2
+    assert older["hidden_memo_count"] == 1
+    assert newer == {"count": 1, "hidden_memo_count": 0, "transactions": newer["transactions"]}
+    assert len(newer["transactions"]) == 1
+
+
+def test_manual_agorot_changes_the_spread_and_rejects_bad_values(tmp_path: Path, monkeypatch) -> None:
+    client, _data = _app(tmp_path, monkeypatch)
+    conversion = excel_bytes(
+        [
+            tx_row(
+                **{
+                    "תאריך": "15/01/2025",
+                    "סוג פעולה": "קניה שח",
+                    "שם נייר": "B USD/ILS",
+                    "מס' נייר / סימבול": 99028,
+                    "כמות": 100,
+                    'תמורה במט"ח': 0,
+                    "תמורה בשקלים": -400,
+                }
+            )
+        ],
+        TX_COLUMNS,
+        newest_first=True,
+    )
+    with client:
+        assert client.put("/api/settings", json={"fx_spread_mode": "nope"}).status_code == 400
+        assert client.put("/api/settings", json={"fx_manual_agorot": -1}).status_code == 400
+        assert client.put("/api/settings", json={"fx_manual_agorot": 50.01}).status_code == 400
+        assert client.post("/api/upload", files=[("files", ("fx.xlsx", conversion, MIME))]).status_code == 200
+        assert client.get("/api/dashboard").json()["broker_drag"]["fx_spread"]["active_ils"] == 0
+
+        saved = client.put("/api/settings", json={"fx_spread_mode": "manual", "fx_manual_agorot": 10})
+        manual = client.get("/api/dashboard").json()
+        assert client.put("/api/settings", json={"fx_manual_agorot": 0}).status_code == 200
+        zero = client.get("/api/dashboard").json()
+        assert client.put("/api/settings", json={"fx_manual_agorot": 50}).status_code == 200
+        restored = client.put("/api/settings", json={"fx_spread_mode": "boi"})
+        boi = client.get("/api/dashboard").json()
+
+    assert saved.status_code == 200
+    assert float(saved.json()["settings"]["fx_manual_agorot"]) == 10
+    assert manual["settings"]["fx_spread_mode"] == "manual"
+    assert manual["broker_drag"]["fx_spread"]["active_ils"] == 10
+    assert manual["broker_drag"]["fx_spread"]["boi_estimated_ils"] == 0
+    assert manual["broker_drag"]["fx_spread"]["ils_volume"] == 400
+    assert zero["broker_drag"]["fx_spread"]["active_ils"] == 0
+    assert restored.status_code == 200
+    assert boi["settings"]["fx_spread_mode"] == "boi"
+    assert boi["broker_drag"]["fx_spread"]["active_ils"] == 0
+
+
+def test_resync_imports_a_waiting_file_once(tmp_path: Path, monkeypatch) -> None:
+    client, data = _app(tmp_path, monkeypatch, auto_sync=False)
+    content = excel_bytes([tx_row(**{"תאריך": "02/01/2025", "תמורה בשקלים": 1000})], TX_COLUMNS, newest_first=True)
+    (data / "transactions_2025.xlsx").write_bytes(content)
+    with client:
+        assert client.get("/api/dashboard").json()["transfers"]["net_transfers_ils"] == 0
+        first = client.post("/api/resync").json()
+        assert len(first["synced"]) == 1
+        assert client.get("/api/dashboard").json()["transfers"]["net_transfers_ils"] == 1000
+        assert client.post("/api/resync").json()["synced"] == []
+        assert client.get("/api/transactions").json()["count"] == 1
+
+
+def test_boi_sync_failure_keeps_the_current_mode(tmp_path: Path, monkeypatch) -> None:
+    client, _data = _app(tmp_path, monkeypatch, online=False)
+    deposit = excel_bytes([tx_row(**{"תמורה בשקלים": 100})], TX_COLUMNS, newest_first=True)
+    with client:
+        uploaded = client.post("/api/upload", files=[("files", ("t.xlsx", deposit, MIME))])
+        assert uploaded.json()["fx_sync"]["status"] == "local_failover"
+        assert client.put("/api/settings", json={"fx_spread_mode": "manual"}).status_code == 200
+        failed = client.post("/api/sync-boi")
+        assert failed.status_code == 502
+        assert client.get("/api/dashboard").json()["settings"]["fx_spread_mode"] == "manual"
+
+        monkeypatch.setattr(requests, "get", _online)
+        synced = client.post("/api/sync-boi")
+        dashboard = client.get("/api/dashboard").json()
+
+    assert synced.status_code == 200
+    assert dashboard["settings"]["fx_spread_mode"] == "boi"
+    assert dashboard["fx_source"] == "boi"

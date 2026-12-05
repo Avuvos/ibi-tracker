@@ -14,9 +14,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.0",
+    "httpx2>=2.18.0",
     "pre-commit>=4.7.0",
     "pytest>=8.3.0",
+    "pytest-cov>=6.0.0",
     "ruff>=0.17.6",
     "ty>=1.1.0",
 ]
@@ -77,6 +78,9 @@ convention = "google"
 quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
+
+[tool.pytest.ini_options]
+markers = ["requires_data: needs the gitignored personal IBI exports in data/"]
 
 [tool.ty.src]
 exclude = ["tests"]

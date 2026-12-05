@@ -9,7 +9,9 @@ Guidance for AI coding agents working in this repository.
   - Install/sync: `uv sync --link-mode=copy`
   - Run server (`http://127.0.0.1:8000`): `uv run --no-sync python run.py`
   - Run tests: `uv run --no-sync python -m pytest -v`
+  - CI / synthetic tests (no personal Excel): `uv run --no-sync python -m pytest -m "not requires_data"`
 - Run pre-commit: `uv run pre-commit run --all-files`
+- `tests/test_tracker.py` is marked `requires_data`. It needs gitignored `data/transactions_2025.xlsx` and `data/transactions_2026.xlsx`, and it skips when those files are absent. CI excludes that marker. The other `tests/test_*.py` modules use in-memory workbooks.
 
 ## Architecture
 

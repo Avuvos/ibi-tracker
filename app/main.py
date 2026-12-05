@@ -68,8 +68,7 @@ def create_app(
         with get_conn(db_path) as conn:
             rows = query_transactions(conn, year=year, category=category, currency=currency, search=search, include_memos=include_memos)
             memo_count = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM transactions WHERE is_non_cash_memo = 1 AND category != 'STOCK_SPLIT'"
-                + (" AND year = ?" if year is not None else ""),
+                "SELECT COUNT(*) AS cnt FROM transactions WHERE is_non_cash_memo = 1 AND category != 'STOCK_SPLIT'" + (" AND year = ?" if year is not None else ""),
                 (year,) if year is not None else (),
             ).fetchone()["cnt"]
             return {"count": len(rows), "hidden_memo_count": memo_count, "transactions": rows}

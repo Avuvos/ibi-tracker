@@ -229,8 +229,7 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
     years = [
         int(r["year"])
         for r in conn.execute(
-            "SELECT DISTINCT year FROM transactions UNION SELECT DISTINCT year FROM usd_movements "
-            "UNION SELECT DISTINCT year FROM portfolio_timeline WHERE is_anchor = 0 ORDER BY year"
+            "SELECT DISTINCT year FROM transactions UNION SELECT DISTINCT year FROM usd_movements UNION SELECT DISTINCT year FROM portfolio_timeline WHERE is_anchor = 0 ORDER BY year"
         ).fetchall()
     ]
 
@@ -243,9 +242,7 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
 
     tx_up_to = [r for r in all_tx if (year is None or int(r["year"]) <= year)]
     latest_um = conn.execute(
-        "SELECT * FROM usd_movements"
-        + (" WHERE year <= ?" if year is not None else "")
-        + " ORDER BY date_iso DESC, chrono_order DESC, id DESC LIMIT 1",
+        "SELECT * FROM usd_movements" + (" WHERE year <= ?" if year is not None else "") + " ORDER BY date_iso DESC, chrono_order DESC, id DESC LIMIT 1",
         (year,) if year is not None else (),
     ).fetchone()
     positions = reconstruct_positions(tx_up_to, latest_um_row=latest_um)

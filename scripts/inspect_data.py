@@ -25,10 +25,7 @@ def inspect_data_folder() -> None:
         wb.close()
         df = pd.read_excel(p)
         dates = pd.to_datetime(df["תאריך"], format="%d/%m/%Y")
-        print(
-            f"  - {p.name:26s} | sheets={sheets} | rows={len(df):3d}, cols={len(df.columns):2d} | "
-            f"dates: {dates.min().strftime('%d/%m/%Y')} -> {dates.max().strftime('%d/%m/%Y')}"
-        )
+        print(f"  - {p.name:26s} | sheets={sheets} | rows={len(df):3d}, cols={len(df.columns):2d} | dates: {dates.min().strftime('%d/%m/%Y')} -> {dates.max().strftime('%d/%m/%Y')}")
 
 
 if __name__ == "__main__":
