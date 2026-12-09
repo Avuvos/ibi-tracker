@@ -80,7 +80,7 @@ indent-style = "space"
 line-ending = "auto"
 
 [tool.pytest.ini_options]
-markers = ["requires_data: needs the gitignored personal IBI exports in data/"]
+pythonpath = ["."]
 
 [tool.ty.src]
 exclude = ["tests"]

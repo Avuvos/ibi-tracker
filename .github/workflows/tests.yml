@@ -16,7 +16,7 @@ jobs:
           require-checksums: true
           python-version: "3.12"
       - name: Install dependencies
-        run: uv sync --frozen
+        run: uv sync
       - name: Run pre-commit
         run: uv run pre-commit run --all-files
       - name: Fail if hooks rewrote files
@@ -35,6 +35,6 @@ jobs:
           require-checksums: true
           python-version: "3.12"
       - name: Install dependencies
-        run: uv sync --frozen
-      - name: Run tests that do not need personal Excel exports
-        run: uv run --frozen python -m pytest -m "not requires_data"
+        run: uv sync
+      - name: Run tests
+        run: uv run pytest

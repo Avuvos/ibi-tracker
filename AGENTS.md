@@ -5,13 +5,11 @@ Guidance for AI coding agents working in this repository.
 ## Commands & Environment
 
 - **Package manager:** `uv` with Python `>=3.12`.
-- **Windows Smart App Control quirk:** Unsigned `.exe` script wrappers in `.venv\Scripts\` (like `pytest.exe` or `uvicorn.exe`) are blocked by Windows Application Control. Always invoke via `python`:
-  - Install/sync: `uv sync --link-mode=copy`
-  - Run server (`http://127.0.0.1:8000`): `uv run --no-sync python run.py`
-  - Run tests: `uv run --no-sync python -m pytest -v`
-  - CI / synthetic tests (no personal Excel): `uv run --no-sync python -m pytest -m "not requires_data"`
-- Run pre-commit: `uv run pre-commit run --all-files`
-- `tests/test_tracker.py` is marked `requires_data`. It needs gitignored `data/transactions_2025.xlsx` and `data/transactions_2026.xlsx`, and it skips when those files are absent. CI excludes that marker. The other `tests/test_*.py` modules use in-memory workbooks.
+  - Install/sync: `uv sync`
+  - Run server (`http://127.0.0.1:8000`): `uv run run.py`
+  - Run tests: `uv run pytest -v`
+  - Run pre-commit: `uv run pre-commit run --all-files`
+- `tests/test_tracker.py` **skips** when gitignored `data/transactions_2025.xlsx` / `data/transactions_2026.xlsx` are missing. Other `tests/test_*.py` modules use in-memory workbooks.
 
 ## Architecture
 
