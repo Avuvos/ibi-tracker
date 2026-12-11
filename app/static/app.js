@@ -345,6 +345,21 @@ function renderLedger(data) {
     .join("");
 }
 
+function formatImportSummary(body) {
+  const lines = [];
+  for (const item of body.imported || []) {
+    const rename =
+      item.original_filename && item.original_filename !== item.saved_filename
+        ? `${item.original_filename} → data/${item.saved_filename}`
+        : `data/${item.saved_filename}`;
+    lines.push(`✓ ${rename} (${item.file_kind} ${item.dominant_year}, ${item.rows_imported} rows)`);
+  }
+  for (const item of body.failed || []) {
+    lines.push(`✗ ${item.original_filename}: ${item.reason}`);
+  }
+  return lines.join("\n");
+}
+
 async function uploadFiles(fileList) {
   if (!fileList?.length) return;
   const form = new FormData();
@@ -354,7 +369,8 @@ async function uploadFiles(fileList) {
   const resp = await fetch("/api/upload", { method: "POST", body: form });
   const body = await resp.json();
   if (!resp.ok) return showToast(body.detail || "Upload failed.", true);
-  showToast(`Synced: ${body.imported.map((i) => `data/${i.saved_filename} (${i.rows_imported} rows)`).join(", ")}`);
+  const summary = formatImportSummary(body);
+  showToast(summary || "No files imported.", !body.imported?.length && body.failed?.length);
   await refreshAll();
 }
 
@@ -398,7 +414,9 @@ function initEvents() {
     const resp = await fetch("/api/resync", { method: "POST" });
     if (resp.ok) {
       const b = await resp.json();
-      showToast(`Re-scanned data/ folder (FX: ${b.fx_sync.status}).`);
+      const summary = formatImportSummary({ imported: b.synced, failed: b.failed });
+      const prefix = `Re-scanned data/ (FX: ${b.fx_sync.status})`;
+      showToast(summary ? `${prefix}\n${summary}` : prefix, !b.synced?.length && b.failed?.length);
       await refreshAll();
     }
   });

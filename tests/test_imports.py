@@ -8,7 +8,7 @@ from tests.support import PF_COLUMNS, TX_COLUMNS, UM_COLUMNS, excel_bytes, tx_ro
 
 from app.db import get_conn, get_settings, update_settings
 from app.drag import compute_dashboard
-from app.importer import import_excel_bytes, sync_workspace_excel_files
+from app.imports import import_excel_bytes, sync_workspace_excel_files
 from app.positions import reconstruct_positions
 
 
@@ -214,7 +214,7 @@ def test_later_partial_export_does_not_clobber_the_yearly_file(db_path, tmp_path
     assert reloaded["תמורה בשקלים"].tolist() == [9]
 
 
-def test_multi_year_file_is_not_saved_as_a_single_year(db_path, tmp_path: Path) -> None:
+def test_rejects_multi_year_transaction_export(db_path, tmp_path: Path) -> None:
     content = excel_bytes(
         [
             tx_row(**{"תאריך": "15/12/2024", "תמורה בשקלים": 10}),
@@ -223,16 +223,8 @@ def test_multi_year_file_is_not_saved_as_a_single_year(db_path, tmp_path: Path) 
         TX_COLUMNS,
         newest_first=True,
     )
-    with get_conn(db_path) as conn:
+    with get_conn(db_path) as conn, pytest.raises(ValueError, match="one calendar year"):
         _import(conn, "span.xlsx", content, tmp_path, save=True)
-        _import(conn, "span.xlsx", content, tmp_path, save=True)
-        keys = [row["file_key"] for row in conn.execute("SELECT file_key FROM imported_files")]
-        count = conn.execute("SELECT COUNT(*) AS cnt FROM transactions").fetchone()["cnt"]
-
-    assert keys == ["transactions_2024-12-15_2025-01-02"]
-    assert count == 2
-    assert not (tmp_path / "transactions_2024.xlsx").exists()
-    assert not (tmp_path / "transactions_2025.xlsx").exists()
 
 
 def test_portfolio_anchor_and_usd_balance_reimport_keep_one_row(db_path, tmp_path: Path) -> None:
@@ -326,16 +318,22 @@ def test_sync_skips_locks_bad_files_and_unchanged_hashes(db_path, tmp_path: Path
     (drop / "good.xlsx").write_bytes(good)
 
     with get_conn(db_path) as conn:
-        assert sync_workspace_excel_files(conn, missing) == []
+        assert sync_workspace_excel_files(conn, missing) == {"imported": [], "failed": []}
         first = sync_workspace_excel_files(conn, drop)
         second = sync_workspace_excel_files(conn, drop)
-        (drop / "good.xlsx").write_bytes(excel_bytes([tx_row(**{"תאריך": "02/01/2025", "תמורה בשקלים": 1500})], TX_COLUMNS, newest_first=True))
+        (drop / "fresh.xlsx").write_bytes(excel_bytes([tx_row(**{"תאריך": "02/01/2025", "תמורה בשקלים": 1500})], TX_COLUMNS, newest_first=True))
         third = sync_workspace_excel_files(conn, drop)
         amounts = [row["ils_amount"] for row in conn.execute("SELECT ils_amount FROM transactions")]
 
-    assert [item["saved_filename"] for item in first] == ["good.xlsx"]
-    assert second == []
-    assert len(third) == 1
+    assert [item["saved_filename"] for item in first["imported"]] == ["transactions_2025.xlsx"]
+    assert {s["original_filename"] for s in first["failed"]} == {"empty.xlsx", "bad.xlsx"}
+    assert not (drop / "empty.xlsx").exists()
+    assert not (drop / "bad.xlsx").exists()
+    assert not (drop / "good.xlsx").exists()
+    assert (drop / "transactions_2025.xlsx").exists()
+    assert second == {"imported": [], "failed": []}
+    assert len(third["imported"]) == 1
+    assert not (drop / "fresh.xlsx").exists()
     assert amounts == [1500]
 
 

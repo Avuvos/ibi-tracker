@@ -41,7 +41,6 @@ def _activity() -> bytes:
         tx_row(**{"תאריך": "01/02/2025", "סוג פעולה": "דמי טיפול", "שם נייר": "דמי טיפול", "תמורה בשקלים": -10}),
         tx_row(**{"תאריך": "01/03/2025", "סוג פעולה": "הפקדה", "שם נייר": "מס לשלם", "מס' נייר / סימבול": 9992983, "כמות": 40, "תמורה בשקלים": 0}),
         tx_row(**{"תאריך": "01/04/2025", "סוג פעולה": "הטבה", "שם נייר": "Apple", "מס' נייר / סימבול": "AAPL", "כמות": 1, "מטבע": "$"}),
-        tx_row(**{"תאריך": "05/01/2026", "תמורה בשקלים": 40}),
     ]
     return excel_bytes(rows, TX_COLUMNS, newest_first=True)
 
@@ -77,14 +76,23 @@ def test_upload_scopes_years_and_a_bad_file_rolls_the_batch_back(tmp_path: Path,
                 ("files", ("bad.xlsx", bad, MIME)),
             ],
         )
-        assert rejected.status_code == 400
-        assert "Unsupported" in rejected.json()["detail"]
-        assert empty.status_code == 400
-        assert mixed.status_code == 400
-        assert client.get("/api/dashboard").json()["transfers"]["net_transfers_ils"] == 0
+        rejected_body = rejected.json()
+        empty_body = empty.json()
+        mixed_body = mixed.json()
+        assert rejected.status_code == 200
+        assert rejected_body["failed"][0]["original_filename"] == "notes.txt"
+        assert empty.status_code == 200
+        assert empty_body["failed"][0]["original_filename"] == "empty.xlsx"
+        assert mixed.status_code == 200
+        assert len(mixed_body["imported"]) == 1
+        assert mixed_body["failed"][0]["original_filename"] == "bad.xlsx"
+        assert client.get("/api/dashboard").json()["transfers"]["net_transfers_ils"] == 500
 
         uploaded = client.post("/api/upload", files=[("files", ("activity.xlsx", _activity(), MIME))])
+        tx_2026 = excel_bytes([tx_row(**{"תאריך": "05/01/2026", "תמורה בשקלים": 40})], TX_COLUMNS, newest_first=True)
+        uploaded_2026 = client.post("/api/upload", files=[("files", ("activity_2026.xlsx", tx_2026, MIME))])
         assert uploaded.status_code == 200
+        assert uploaded_2026.status_code == 200
         again = client.post("/api/upload", files=[("files", ("activity.xlsx", _activity(), MIME))])
         assert again.status_code == 200
 

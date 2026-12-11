@@ -13,6 +13,8 @@ Local personal-finance dashboard (FastAPI + SQLite + vanilla ES modules) for ana
 
 ## Data files (`data/`)
 
+**`data/` is app-managed storage** (alongside `data/ibi_tracker.db`). You can upload SPARK exports with any filename; the app normalizes them to `transactions_YYYY.xlsx`, `portfolio_YYYY.xlsx`, and `usd_movements_YYYY.xlsx`, removes duplicate drops, and **deletes invalid files** (wrong schema, empty workbook, Excel lock files, and similar). Do not keep personal notes or unrelated files in `data/`—they will be removed on re-scan.
+
 Yearly **`.xlsx`** exports from IBI SPARK. **Read this section before you export anything.**
 
 **What to get (per calendar year):**
@@ -23,7 +25,7 @@ Yearly **`.xlsx`** exports from IBI SPARK. **Read this section before you export
 | `portfolio_YYYY.xlsx` | **Recommended** | Daily account value. Needed for the top chart, TWR, and unrealized gains. |
 | `usd_movements_YYYY.xlsx` | Optional | Exact USD cash only. Does not replace `transactions`. |
 
-**Where in SPARK:** log in at [sparkibi.ordernet.co.il](https://sparkibi.ordernet.co.il/#/auth). For each file, open **החשבון שלי**, export **יצוא לאקסל** for one **calendar year**, and rename to match the table (`transactions_2025.xlsx`, etc.).
+**Where in SPARK:** log in at [sparkibi.ordernet.co.il](https://sparkibi.ordernet.co.il/#/auth). For each file, open **החשבון שלי**, export **יצוא לאקסל** for one **calendar year** (SPARK’s default filename is fine).
 
 | Save as | Go to | Choose |
 | --- | --- | --- |
@@ -35,7 +37,7 @@ Yearly **`.xlsx`** exports from IBI SPARK. **Read this section before you export
 
 ![תשואות יומית](docs/ibi-exports/spark-portfolio-returns.png)
 
-**Load into the app:** upload in the UI, or copy files into `data/` and click **Re-scan data/**. Re-uploading the same year updates that date range only. Personal `.xlsx` files stay local (`data/*.xlsx` is gitignored).
+**Load into the app:** upload in the UI (per-file summary: type, year, saved name, and any errors), or copy exports into `data/` and click **Re-scan data/**. Re-uploading the same year updates that date range only (`data/*.xlsx` is gitignored).
 
 **Wrong export?** The app matches Hebrew headers: transactions = 13 columns (incl. `יתרה שקלית`), USD report = 10 columns (incl. `יתרה במטבע`), portfolio = `תאריך`, `ערך החשבון`, `נומינלית`, `הפקדה/משיכה`. USD/ILS rates come from the Bank of Israel automatically (no file).
 

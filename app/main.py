@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app.db import DATA_DIR, DEFAULT_DB_PATH, get_conn, init_db, update_settings
 from app.drag import compute_dashboard
 from app.fx import ensure_fx_rates
-from app.importer import import_excel_bytes, sync_workspace_excel_files
+from app.imports import import_excel_bytes, sync_workspace_excel_files
 from app.positions import query_transactions
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -78,26 +78,30 @@ def create_app(
         if not files:
             raise HTTPException(status_code=400, detail="No files provided.")
 
-        imported = []
+        imported: list[dict[str, Any]] = []
+        failed: list[dict[str, str]] = []
         with get_conn(db_path) as conn:
             for uf in files:
                 fname = uf.filename or "upload.xlsx"
                 if not fname.lower().endswith((".xlsx", ".xls")):
-                    raise HTTPException(status_code=400, detail=f"Unsupported file '{fname}'. Please upload an .xlsx export.")
+                    failed.append({"original_filename": fname, "reason": "Unsupported file type. Please upload an .xlsx export."})
+                    continue
                 try:
                     imported.append(import_excel_bytes(conn, fname, await uf.read(), save_canonical=True, canonical_dir=data_dir))
                 except ValueError as exc:
-                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                    failed.append({"original_filename": fname, "reason": str(exc)})
             fx_status = ensure_fx_rates(conn)
 
-        return {"status": "ok", "imported": imported, "fx_sync": fx_status}
+        return {"status": "ok", "imported": imported, "failed": failed, "fx_sync": fx_status}
 
     @app.post("/api/resync")
     def resync_workspace() -> dict[str, Any]:
         with get_conn(db_path) as conn:
+            scan = sync_workspace_excel_files(conn, data_dir)
             return {
                 "status": "ok",
-                "synced": sync_workspace_excel_files(conn, data_dir),
+                "synced": scan["imported"],
+                "failed": scan["failed"],
                 "fx_sync": ensure_fx_rates(conn),
             }
 

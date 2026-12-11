@@ -15,7 +15,9 @@ Guidance for AI coding agents working in this repository.
 
 - `app/db.py` — SQLite schema (`data/ibi_tracker.db`) and settings helpers.
 - `app/classify.py` — Stateless IBI field parsers and Hebrew `סוג פעולה` transaction classification.
-- `app/importer.py` — Idempotent `[min_date, max_date]` window importers for all 3 IBI `.xlsx` schemas (`transactions`, `usd_movements`, `portfolio`).
+- `app/imports/` — IBI SPARK `.xlsx` → SQLite and app-managed `data/`; import from `app.imports` (`import_excel_bytes`, `sync_workspace_excel_files`).
+  - **Flow:** `config` + `workbook` (kind/year) → `pipeline` (`WorkbookImport`, canonical `*_YYYY.xlsx`, `imported_files` sha skip) → `importers` (`IMPORTERS` upserts); `workspace` re-scans `data/`.
+  - **Upload / re-scan:** each file yields `imported` or `failed` (partial success OK). Re-scan groups by `(kind, year)`, newest wins, normalizes names, deletes older copies plus invalid/`~$` lock files.
 - `app/fx.py` — Incremental Bank of Israel (`RER_USD_ILS`) fetcher using `requests` (caches covered ranges in SQLite so days are never re-queried) with automatic failover to embedded IBI file rates.
 - `app/positions.py` — `LedgerReplayState` cash/holdings reconstruction (including `הטבה` stock splits) and filtered ledger queries.
 - `app/timeline.py` — Bank transfer valuation and Mark-to-Market (`portfolio_YYYY.xlsx`) + Cost-Basis fallback timelines.
@@ -33,5 +35,6 @@ Guidance for AI coding agents working in this repository.
 
 ## Code Style
 
-- Use modern Python 3.12+ typing (`int | None`, `list[str]`, `collections.abc.Iterator`, `typing.Self`)—never `Optional`, `List`, `Dict`, or `Union`.
+- Use modern Python 3.12+ typing (`int | None`, `list[str]`, `collections.abc.Iterator`, `typing.Self`).
 - Keep modules focused (~100–350 lines), avoid speculative abstractions, and run `pytest` after every logic change.
+- Before finishing a change, run `uv run pre-commit run --all-files`.
