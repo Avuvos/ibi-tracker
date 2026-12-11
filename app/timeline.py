@@ -4,6 +4,7 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
+from app.classify import TransactionCategory
 from app.fx import FxLookup
 from app.positions import LedgerReplayState
 
@@ -19,7 +20,7 @@ def compute_transfer_valuations(
     valuations: dict[int, dict[str, float]] = {}
 
     for r in tx_rows:
-        if r["category"] not in ("DEPOSIT", "WITHDRAWAL"):
+        if r["category"] not in (TransactionCategory.DEPOSIT, TransactionCategory.WITHDRAWAL):
             continue
         dt = r["date_iso"]
         if r["currency"] == "ILS":
@@ -64,13 +65,13 @@ def compute_transfers_and_timeline(
     transfer_usd_by_date: dict[str, float] = defaultdict(float)
 
     for r in all_tx:
-        if r["category"] not in ("DEPOSIT", "WITHDRAWAL"):
+        if r["category"] not in (TransactionCategory.DEPOSIT, TransactionCategory.WITHDRAWAL):
             continue
         tv = transfer_vals[r["id"]]
         transfer_usd_by_date[r["date_iso"]] += tv["usd_val"]
         if year is not None and int(r["year"]) != year:
             continue
-        if r["category"] == "DEPOSIT":
+        if r["category"] == TransactionCategory.DEPOSIT:
             dep_cnt += 1
             dep_ils += tv["ils_val"]
             dep_usd += tv["usd_val"]
@@ -241,7 +242,7 @@ def _build_cost_basis_series(
         day_dep_ils = day_dep_usd = 0.0
         for r in by_date[dt]:
             replay.apply(r)
-            if r["category"] in ("DEPOSIT", "WITHDRAWAL") and (year is None or int(r["year"]) == year):
+            if r["category"] in (TransactionCategory.DEPOSIT, TransactionCategory.WITHDRAWAL) and (year is None or int(r["year"]) == year):
                 tv = transfer_vals[r["id"]]
                 day_dep_ils += tv["ils_val"]
                 day_dep_usd += tv["usd_val"]

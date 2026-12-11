@@ -4,9 +4,10 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
+from app.classify import TransactionCategory
 from app.db import get_settings
 from app.fx import FxLookup
-from app.positions import reconstruct_positions
+from app.positions import compute_closed_deals, reconstruct_positions
 from app.profit import compute_profit_attribution
 from app.timeline import compute_transfers_and_timeline
 
@@ -75,7 +76,7 @@ def compute_broker_drag(
         dt = r["date_iso"]
         tx_by_year[int(r["year"])].append(r)
         rate = fx.get(dt)
-        cat, sub = r["category"], r["sub_category"]
+        category, sub_category = r["category"], r["sub_category"]
         c_amt = float(r["total_commission"])
 
         if c_amt > 0:
@@ -89,31 +90,31 @@ def compute_broker_drag(
                 comm["total_usd"] += c_amt
                 comm["total_ils"] += c_amt * rate
 
-        if cat == "HANDLING_FEE":
+        if category == TransactionCategory.HANDLING_FEE:
             amt = abs(float(r["ils_amount"]))
             handling["count"] += 1
             handling["total_ils"] += amt
             handling["total_usd"] += amt / rate
-        elif sub == "DEBIT_INTEREST":
+        elif sub_category == "DEBIT_INTEREST":
             amt = abs(float(r["ils_amount"]))
             debit_int["count"] += 1
             debit_int["total_ils"] += amt
             debit_int["total_usd"] += amt / rate
-        elif sub == "CREDIT_INTEREST":
+        elif sub_category == "CREDIT_INTEREST":
             account_credits["credit_interest_ils"] += float(r["ils_amount"])
-        elif cat == "PROMO_BONUS":
+        elif category == TransactionCategory.PROMO_BONUS:
             account_credits["promo_bonus_ils"] += float(r["ils_amount"])
-        elif cat == "FX_CONVERSION":
+        elif category == TransactionCategory.FX_CONVERSION:
             usd_q, ils_v = abs(float(r["quantity"])), abs(float(r["ils_amount"]))
             fair = usd_q * rate
-            spread = (ils_v - fair) if sub == "BUY_USD" else (fair - ils_v)
+            spread = (ils_v - fair) if sub_category == "BUY_USD" else (fair - ils_v)
             fx_acc["count"] += 1
             fx_acc["usd_vol"] += usd_q
             fx_acc["ils_vol"] += ils_v
             fx_acc["ref_cost_ils"] += fair
             fx_acc["boi_ils"] += spread
             fx_acc["boi_usd"] += spread / rate
-        elif cat == "DIVIDEND":
+        elif category == TransactionCategory.DIVIDEND:
             div["count"] += 1
             ref = float(r["execution_price"]) if (r["execution_price"] and r["execution_price"] > 0) else rate
             if r["currency"] == "USD":
@@ -124,7 +125,7 @@ def compute_broker_drag(
                 d_ils = float(r["ils_amount"])
                 div["gross_ils"] += d_ils
                 div["gross_usd"] += d_ils / rate
-        elif sub == "DIVIDEND_TAX":
+        elif sub_category == "DIVIDEND_TAX":
             ref = float(r["execution_price"]) if (r["execution_price"] and r["execution_price"] > 0) else rate
             if r["currency"] == "USD":
                 t_usd = abs(float(r["fx_amount"]))
@@ -246,6 +247,7 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
         (year,) if year is not None else (),
     ).fetchone()
     positions = reconstruct_positions(tx_up_to, latest_um_row=latest_um)
+    closed_deals = compute_closed_deals(all_tx, fx, year=year)
     profit_attribution = compute_profit_attribution(all_tx, fx, performance, broker_drag, positions, year)
 
     imported_files = [dict(r) for r in conn.execute("SELECT * FROM imported_files ORDER BY dominant_year DESC, file_kind ASC").fetchall()]
@@ -260,6 +262,7 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
         "profit_attribution": profit_attribution,
         "broker_drag": broker_drag,
         "positions": positions,
+        "closed_deals": closed_deals,
         "timeline": timeline,
         "imported_files": imported_files,
     }

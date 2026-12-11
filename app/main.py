@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.classify import TransactionCategory
 from app.db import DATA_DIR, DEFAULT_DB_PATH, get_conn, init_db, update_settings
 from app.drag import compute_dashboard
 from app.fx import ensure_fx_rates
@@ -68,7 +69,7 @@ def create_app(
         with get_conn(db_path) as conn:
             rows = query_transactions(conn, year=year, category=category, currency=currency, search=search, include_memos=include_memos)
             memo_count = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM transactions WHERE is_non_cash_memo = 1 AND category != 'STOCK_SPLIT'" + (" AND year = ?" if year is not None else ""),
+                f"SELECT COUNT(*) AS cnt FROM transactions WHERE is_non_cash_memo = 1 AND category != '{TransactionCategory.STOCK_SPLIT}'" + (" AND year = ?" if year is not None else ""),
                 (year,) if year is not None else (),
             ).fetchone()["cnt"]
             return {"count": len(rows), "hidden_memo_count": memo_count, "transactions": rows}

@@ -218,6 +218,43 @@
       </div>
     </section>
 
+    <!-- Closed Deals & Realized P&L (Every Stock With Open & Close Deals) -->
+    <section class="panel closed-deals-panel" id="closedDealsSection">
+      <div class="panel-header">
+        <div>
+          <h2>Closed Deals &amp; Realized P&amp;L</h2>
+          <p class="panel-subtitle" id="closedDealsSubtitle">Every stock with closed buy-and-sell deals — click any row to inspect deal &amp; trade history</p>
+        </div>
+        <div class="cash-pills">
+          <span class="cash-pill" id="closedDealsUsPill">US Realized: —</span>
+          <span class="cash-pill" id="closedDealsIlsPill">TASE Realized: —</span>
+          <span class="cash-pill" id="closedDealsTotalPill">Total Realized P&amp;L: —</span>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table deals-table" id="closedDealsTable">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort="ticker">Ticker / ID</th>
+              <th>Security Name</th>
+              <th>Status</th>
+              <th class="num sortable" data-sort="deal_count">Deals</th>
+              <th class="sortable" data-sort="last_closed_date_iso">Last Closed</th>
+              <th class="num">Shares Sold</th>
+              <th class="num">Buy Cost</th>
+              <th class="num">Sell Proceeds</th>
+              <th class="num">Commissions</th>
+              <th class="num sortable" data-sort="return_pct">Return %</th>
+              <th class="num sortable" data-sort="realized_pnl_ils">Realized P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody id="closedDealsTbody"></tbody>
+          <tfoot id="closedDealsTfoot"></tfoot>
+        </table>
+      </div>
+    </section>
+
     <!-- Filterable Transactions Ledger -->
     <section class="panel ledger-panel">
       <div class="panel-header ledger-header">

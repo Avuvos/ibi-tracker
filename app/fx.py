@@ -9,6 +9,7 @@ from typing import Self
 
 import requests
 
+from app.classify import TransactionCategory
 from app.db import get_settings, update_settings
 
 BOI_SDMX_URL = "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
@@ -20,11 +21,11 @@ MAX_IMPLIED_USD_ILS = 6.0
 def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
     """Seed fallback USD/ILS rates locally from embedded IBI dividend/deposit/FX rows (never overwrites 'boi')."""
     ref_rows = conn.execute(
-        """
+        f"""
         SELECT date_iso, AVG(rate) AS ref_rate FROM (
             SELECT date_iso, execution_price AS rate FROM transactions
-            WHERE (category = 'DIVIDEND' AND currency = 'USD'
-                   OR (category = 'DEPOSIT' AND currency = 'USD')
+            WHERE (category = '{TransactionCategory.DIVIDEND}' AND currency = 'USD'
+                   OR (category = '{TransactionCategory.DEPOSIT}' AND currency = 'USD')
                    OR sub_category = 'DIVIDEND_TAX')
               AND execution_price BETWEEN 2.0 AND 6.0
             UNION ALL
@@ -45,10 +46,10 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
     )
 
     conv_rows = conn.execute(
-        """
+        f"""
         SELECT date_iso, sub_category, SUM(ABS(ils_amount)) AS tot_ils, SUM(ABS(quantity)) AS tot_usd
         FROM transactions
-        WHERE category = 'FX_CONVERSION' AND ABS(quantity) > 0 AND ABS(ils_amount) > 0
+        WHERE category = '{TransactionCategory.FX_CONVERSION}' AND ABS(quantity) > 0 AND ABS(ils_amount) > 0
         GROUP BY date_iso, sub_category
         """
     ).fetchall()

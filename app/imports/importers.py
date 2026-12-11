@@ -44,7 +44,7 @@ def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, job: Workbo
         ils_bal = cell_float(r["יתרה שקלית"])
         est_cgt = cell_float(r["אומדן מס רווחי הון"])
 
-        cat, sub_cat, usd_delta, is_memo = classify_transaction(op_type, sec_name, symbol, currency, qty, fx_amt, ils_amt)
+        category, sub_category, usd_delta, is_memo = classify_transaction(op_type, sec_name, symbol, currency, qty, fx_amt, ils_amt)
         rows.append(
             (
                 date_iso,
@@ -67,8 +67,8 @@ def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, job: Workbo
                 usd_delta,
                 ils_bal,
                 est_cgt,
-                cat,
-                sub_cat,
+                category,
+                sub_category,
                 int(is_memo),
                 saved_name,
             )

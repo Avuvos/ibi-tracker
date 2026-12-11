@@ -4,6 +4,7 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
+from app.classify import TransactionCategory
 from app.fx import FxLookup
 
 
@@ -41,14 +42,14 @@ def compute_profit_attribution(
         qty = float(r["quantity"])
         comm = float(r["total_commission"])
         flow = float(r["fx_amount"]) if cur == "USD" else float(r["ils_amount"])
-        cat = r["category"]
+        category = r["category"]
 
-        if cat == "BUY":
+        if category == TransactionCategory.BUY:
             h["shares"] += qty
             h["gross_cost"] += max(0.0, abs(flow) - comm)
-        elif cat == "STOCK_SPLIT":
+        elif category == TransactionCategory.STOCK_SPLIT:
             h["shares"] += qty
-        elif cat == "SELL" and h["shares"] > 0:
+        elif category == TransactionCategory.SELL and h["shares"] > 0:
             avg_cost = h["gross_cost"] / h["shares"]
             gross_proceeds = flow + comm
             gain_native = gross_proceeds - avg_cost * qty
