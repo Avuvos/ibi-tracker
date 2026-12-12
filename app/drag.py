@@ -7,7 +7,7 @@ from typing import Any
 from app.db import AppSettings
 from app.enums import Currency, FxSource, FxSpreadMode, TransactionCategory, TransactionSubCategory
 from app.fx import FxLookup
-from app.positions import compute_closed_deals, reconstruct_positions
+from app.ledger import compute_closed_deals, reconstruct_positions
 from app.profit import compute_profit_attribution
 from app.timeline import compute_transfers_and_timeline
 

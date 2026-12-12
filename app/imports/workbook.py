@@ -5,8 +5,8 @@ import re
 
 import pandas as pd
 
-from app.classify import parse_ibi_date
 from app.imports.config import PF_REQUIRED_COLS, TX_REQUIRED_COLS, UM_REQUIRED_COLS, IbiExportKind
+from app.ledger.parsers import parse_ibi_date
 
 
 def cell_float(val: object) -> float:

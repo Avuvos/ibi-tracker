@@ -4,8 +4,9 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
-from app.enums import Currency, TransactionCategory, TransactionSubCategory, ValuationMode
+from app.enums import Currency, TransactionCategory, ValuationMode
 from app.fx import FxLookup
+from app.ledger.parsers import TradeRow
 
 
 def compute_profit_attribution(
@@ -32,39 +33,31 @@ def compute_profit_attribution(
     sell_count_by_year: dict[int, int] = defaultdict(int)
 
     for r in all_tx:
-        ticker = r["clean_ticker"]
-        if not ticker:
+        if not r["clean_ticker"] or r["category"] not in (TransactionCategory.BUY, TransactionCategory.SELL, TransactionCategory.STOCK_SPLIT):
             continue
-        is_tase = r["sub_category"] in (TransactionSubCategory.TASE_BUY, TransactionSubCategory.TASE_SELL) or ticker.isdigit()
-        cur = Currency.ILS if is_tase else Currency.USD
-        h = holdings.setdefault(ticker, {"cur": cur, "shares": 0.0, "gross_cost": 0.0})
+        trade = TradeRow.from_row(r)
+        h = holdings.setdefault(trade.ticker, {"cur": trade.currency, "shares": 0.0, "gross_cost": 0.0})
 
-        qty = float(r["quantity"])
-        comm = float(r["total_commission"])
-        flow = float(r["fx_amount"]) if cur == Currency.USD else float(r["ils_amount"])
-        category = r["category"]
-
-        if category == TransactionCategory.BUY:
-            h["shares"] += qty
-            h["gross_cost"] += max(0.0, abs(flow) - comm)
-        elif category == TransactionCategory.STOCK_SPLIT:
-            h["shares"] += qty
-        elif category == TransactionCategory.SELL and h["shares"] > 0:
+        if trade.category == TransactionCategory.BUY:
+            h["shares"] += trade.quantity
+            h["gross_cost"] += max(0.0, abs(trade.flow) - trade.commission)
+        elif trade.category == TransactionCategory.STOCK_SPLIT:
+            h["shares"] += trade.quantity
+        elif trade.category == TransactionCategory.SELL and h["shares"] > 0:
             avg_cost = h["gross_cost"] / h["shares"]
-            gross_proceeds = flow + comm
-            gain_native = gross_proceeds - avg_cost * qty
-            h["gross_cost"] = max(0.0, h["gross_cost"] - avg_cost * qty)
-            h["shares"] = max(0.0, h["shares"] - qty)
+            gross_proceeds = trade.flow + trade.commission
+            gain_native = gross_proceeds - avg_cost * trade.quantity
+            h["gross_cost"] = max(0.0, h["gross_cost"] - avg_cost * trade.quantity)
+            h["shares"] = max(0.0, h["shares"] - trade.quantity)
 
-            yr = int(r["year"])
-            rate = fx.get(r["date_iso"])
-            sell_count_by_year[yr] += 1
-            if cur == Currency.USD:
-                realized_usd_by_year[yr] += gain_native
-                realized_ils_by_year[yr] += gain_native * rate
+            rate = fx.get(trade.date_iso)
+            sell_count_by_year[trade.year] += 1
+            if trade.currency == Currency.USD:
+                realized_usd_by_year[trade.year] += gain_native
+                realized_ils_by_year[trade.year] += gain_native * rate
             else:
-                realized_ils_by_year[yr] += gain_native
-                realized_usd_by_year[yr] += gain_native / rate
+                realized_ils_by_year[trade.year] += gain_native
+                realized_usd_by_year[trade.year] += gain_native / rate
 
     if year is None:
         realized_ils = round(sum(realized_ils_by_year.values()), 2)

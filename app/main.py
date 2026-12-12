@@ -12,10 +12,10 @@ from pydantic import BaseModel
 
 from app.db import DATA_DIR, DEFAULT_DB_PATH, get_conn, init_db, update_settings
 from app.drag import compute_dashboard
-from app.enums import FxSpreadMode, TransactionCategory
+from app.enums import FxSpreadMode
 from app.fx import ensure_fx_rates
 from app.imports import import_excel_bytes, sync_workspace_excel_files
-from app.positions import query_transactions
+from app.ledger import TransactionFilter, count_hidden_memos, query_transactions
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_FX_MANUAL_AGOROT = 50
@@ -67,11 +67,9 @@ def create_app(
         include_memos: bool = Query(default=False),
     ) -> dict[str, Any]:
         with get_conn(db_path) as conn:
-            rows = query_transactions(conn, year=year, category=category, currency=currency, search=search, include_memos=include_memos)
-            memo_count = conn.execute(
-                f"SELECT COUNT(*) AS cnt FROM transactions WHERE is_non_cash_memo = 1 AND category != '{TransactionCategory.STOCK_SPLIT}'" + (" AND year = ?" if year is not None else ""),
-                (year,) if year is not None else (),
-            ).fetchone()["cnt"]
+            filters = TransactionFilter(year=year, category=category, currency=currency, search=search, include_memos=include_memos)
+            rows = query_transactions(conn, filters)
+            memo_count = count_hidden_memos(conn, year=year)
             return {"count": len(rows), "hidden_memo_count": memo_count, "transactions": rows}
 
     @app.post("/api/upload")

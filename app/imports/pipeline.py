@@ -10,9 +10,9 @@ from typing import Any, Self
 
 import pandas as pd
 
-from app.classify import parse_ibi_date
 from app.imports.config import EXPORT_KIND_TO_TABLE, IbiExportKind
 from app.imports.workbook import export_year
+from app.ledger.parsers import parse_ibi_date
 
 CANONICAL_FILE_GAP_DAYS = 7
 

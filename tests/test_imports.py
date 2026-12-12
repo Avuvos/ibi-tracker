@@ -9,7 +9,7 @@ from tests.support import PF_COLUMNS, TX_COLUMNS, UM_COLUMNS, excel_bytes, tx_ro
 from app.db import get_conn, get_settings, update_settings
 from app.drag import compute_dashboard
 from app.imports import import_excel_bytes, sync_workspace_excel_files
-from app.positions import reconstruct_positions
+from app.ledger import reconstruct_positions
 
 
 def _import(conn, name: str, content: bytes, directory: Path, *, save: bool = False) -> dict:

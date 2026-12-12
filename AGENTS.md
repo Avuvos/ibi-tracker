@@ -13,11 +13,11 @@ Personal Israeli brokerage (IBI SPARK) tracker: FastAPI + SQLite (`app/`) and va
 
 ## Project Map & Index
 
+- `app/enums.py` — shared `StrEnum`s (`TransactionCategory`, `TransactionSubCategory`, `Currency`, `Market`, `DealStatus`, `ValuationMode`, `FxSpreadMode`, `FxSource`).
 - `app/db.py` & `app/main.py` — SQLite schema/settings (`data/ibi_tracker.db`) and FastAPI routes.
 - `app/imports/` — IBI SPARK `.xlsx` parsing, canonical `data/*_YYYY.xlsx` management, SQLite upserts (`import_excel_bytes`, `sync_workspace_excel_files`).
-- `app/classify.py` — Stateless IBI parsers and Hebrew `סוג פעולה` → `TransactionCategory` classifier.
+- `app/ledger/` — IBI field parsers (`TradeRow`), Hebrew `סוג פעולה` classifier, `LedgerReplayState` holdings/cash replay, `compute_closed_deals`, and filtered ledger queries (`TransactionFilter`).
 - `app/fx.py` — Incremental Bank of Israel (`RER_USD_ILS`) cache + local IBI failover.
-- `app/positions.py` — `LedgerReplayState` holdings/cash reconstruction, `compute_closed_deals`, and filtered ledger queries.
 - `app/timeline.py` — Transfer valuation and Mark-to-Market (`portfolio_YYYY.xlsx`) + Cost-Basis timelines.
 - `app/drag.py` & `app/profit.py` — Broker/tax drag, `compute_dashboard`, and additive Profit Attribution waterfall.
 - `app/static/` — Zero-build ES-module UI (`app.js`, `chart.js`, `styles.css`, `index.html`).

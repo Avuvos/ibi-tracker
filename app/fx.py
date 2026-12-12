@@ -14,6 +14,7 @@ from app.enums import Currency, FxSource, TransactionCategory, TransactionSubCat
 
 BOI_SDMX_URL = "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
 DEFAULT_SPREAD_ILS = 0.02
+FX_RATE_DECIMALS = 4
 MIN_IMPLIED_USD_ILS = 2.0
 MAX_IMPLIED_USD_ILS = 6.0
 
@@ -42,7 +43,7 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
         ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = '{FxSource.IBI_REF}'
         WHERE fx_rates.source != '{FxSource.BOI}'
         """,
-        [(r["date_iso"], round(float(r["ref_rate"]), 4)) for r in ref_rows],
+        [(r["date_iso"], round(float(r["ref_rate"]), FX_RATE_DECIMALS)) for r in ref_rows],
     )
 
     conv_rows = conn.execute(
@@ -59,7 +60,7 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
         exec_rate = float(r["tot_ils"]) / float(r["tot_usd"])
         est_mid = exec_rate - DEFAULT_SPREAD_ILS if r["sub_category"] == TransactionSubCategory.BUY_USD else exec_rate + DEFAULT_SPREAD_ILS
         if MIN_IMPLIED_USD_ILS <= est_mid <= MAX_IMPLIED_USD_ILS:
-            implied.append((r["date_iso"], round(est_mid, 4)))
+            implied.append((r["date_iso"], round(est_mid, FX_RATE_DECIMALS)))
 
     conn.executemany(
         f"INSERT OR IGNORE INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, '{FxSource.IBI_FX_IMPLIED}')",

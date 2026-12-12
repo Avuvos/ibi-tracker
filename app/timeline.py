@@ -6,7 +6,7 @@ from typing import Any
 
 from app.enums import Currency, TransactionCategory, ValuationMode
 from app.fx import FxLookup
-from app.positions import LedgerReplayState
+from app.ledger import LedgerReplayState
 
 
 def compute_transfer_valuations(

@@ -5,7 +5,7 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
-from app.classify import classify_transaction, extract_clean_ticker, parse_currency, parse_ibi_date, parse_optional_float
+from app.ledger.parsers import classify_transaction, extract_clean_ticker, parse_currency, parse_ibi_date, parse_optional_float
 
 
 def test_ibi_dates_accept_excel_datetimes_and_day_first_text() -> None:
