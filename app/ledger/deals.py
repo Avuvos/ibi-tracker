@@ -243,12 +243,13 @@ def compute_closed_deals(all_tx: list[sqlite3.Row], fx: FxLookup, year: int | No
             continue
         trade = TradeRow.from_row(row)
         tracker = _get_or_create_tracker(trackers, trade)
-        if trade.category == TransactionCategory.BUY:
-            _apply_buy(tracker, trade)
-        elif trade.category == TransactionCategory.STOCK_SPLIT:
-            _apply_split(tracker, trade)
-        elif trade.category == TransactionCategory.SELL:
-            _apply_sell(tracker, trade, fx, year)
+        match trade.category:
+            case TransactionCategory.BUY:
+                _apply_buy(tracker, trade)
+            case TransactionCategory.STOCK_SPLIT:
+                _apply_split(tracker, trade)
+            case TransactionCategory.SELL:
+                _apply_sell(tracker, trade, fx, year)
 
     stocks = []
     for tracker in trackers.values():

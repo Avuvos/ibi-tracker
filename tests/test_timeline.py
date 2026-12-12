@@ -2,8 +2,8 @@
 
 from tests.support import ledger_row, portfolio_row
 
+from app.analytics import compute_transfer_valuations, compute_transfers_and_timeline
 from app.fx import FxLookup
-from app.timeline import compute_transfer_valuations, compute_transfers_and_timeline
 
 RATE = FxLookup([("2020-01-01", 4.0)], has_boi=True)
 

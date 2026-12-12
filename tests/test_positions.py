@@ -2,10 +2,10 @@
 
 from tests.support import insert_tx, ledger_row
 
+from app.analytics import compute_profit_attribution
 from app.db import get_conn
 from app.fx import FxLookup
 from app.ledger import LedgerReplayState, TransactionFilter, query_transactions, reconstruct_positions
-from app.profit import compute_profit_attribution
 
 RATE = FxLookup([("2020-01-01", 4.0)], has_boi=True)
 

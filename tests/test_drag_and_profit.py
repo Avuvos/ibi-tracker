@@ -2,12 +2,10 @@
 
 from tests.support import ledger_row
 
+from app.analytics import compute_broker_drag, compute_dashboard, compute_profit_attribution, compute_transfers_and_timeline
 from app.db import get_conn
-from app.drag import compute_broker_drag, compute_dashboard
 from app.fx import FxLookup
 from app.ledger import LedgerReplayState, reconstruct_positions
-from app.profit import compute_profit_attribution
-from app.timeline import compute_transfers_and_timeline
 
 RATE = FxLookup([("2020-01-01", 4.0)], has_boi=True)
 

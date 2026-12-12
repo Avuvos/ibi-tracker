@@ -14,18 +14,17 @@ Personal Israeli brokerage (IBI SPARK) tracker: FastAPI + SQLite (`app/`) and va
 ## Project Map & Index
 
 - `app/enums.py` — shared `StrEnum`s (`TransactionCategory`, `TransactionSubCategory`, `Currency`, `Market`, `DealStatus`, `ValuationMode`, `FxSpreadMode`, `FxSource`).
-- `app/db.py` & `app/main.py` — SQLite schema/settings (`data/ibi_tracker.db`) and FastAPI routes.
+- `app/db.py`, `app/routes.py`, `app/main.py` — SQLite schema/settings (`data/ibi_tracker.db`) and FastAPI routes.
 - `app/imports/` — IBI SPARK `.xlsx` parsing, canonical `data/*_YYYY.xlsx` management, SQLite upserts (`import_excel_bytes`, `sync_workspace_excel_files`).
 - `app/ledger/` — IBI field parsers (`TradeRow`), Hebrew `סוג פעולה` classifier, `LedgerReplayState` holdings/cash replay, `compute_closed_deals`, and filtered ledger queries (`TransactionFilter`).
 - `app/fx.py` — Incremental Bank of Israel (`RER_USD_ILS`) cache + local IBI failover.
-- `app/timeline.py` — Transfer valuation and Mark-to-Market (`portfolio_YYYY.xlsx`) + Cost-Basis timelines.
-- `app/drag.py` & `app/profit.py` — Broker/tax drag, `compute_dashboard`, and additive Profit Attribution waterfall.
+- `app/analytics/` — Transfer valuation and timelines (`timeline.py`), broker/tax drag (`drag.py`), additive Profit Attribution waterfall (`profit.py`), and `compute_dashboard` (`dashboard.py`).
 - `app/static/` — Zero-build ES-module UI (`app.js`, `chart.js`, `styles.css`, `index.html`).
 - Reference docs: [README.md](README.md) (IBI SPARK export guide).
 
 ## Critical IBI Accounting Invariants (Do Not Break)
 
-1. **No commission double-counting:** `תמורה במט"ח` (US trades) and `תמורה בשקלים` (TASE trades) in `transactions_YYYY.xlsx` are **already net of `עמלת פעולה`**. Never subtract commissions again from cash balances; add `total_commission` back only when computing pre-commission gross principal (e.g. `app/profit.py`).
+1. **No commission double-counting:** `תמורה במט"ח` (US trades) and `תמורה בשקלים` (TASE trades) in `transactions_YYYY.xlsx` are **already net of `עמלת פעולה`**. Never subtract commissions again from cash balances; add `total_commission` back only when computing pre-commission gross principal (e.g. `app/analytics/profit.py`).
 2. **Single-leg FX conversions:** `קניה שח | B USD/ILS` (`symbol = 99028`) has `תמורה במט"ח = 0`. Its USD credit is `+כמות` (`usd_cash_delta = +abs(quantity)`). Small `$7.50`/`$15.00` conversions settle USD trade commissions—do not count them as fees.
 3. **Israeli Capital Gains Tax subledger:** `הפקדה/משיכה` rows for `מס לשלם`, `מגן מס`, and `מס עתידי` (`999*`) are non-cash memos (`תמורה בשקלים = 0`), **not** bank transfers. Actual cash tax is `קניה שח | מס ששולם` minus `מכירה שח | זיכוי מס`, plus unpaid `מס לשלם` net of unused `מגן מס`.
 4. **TASE pricing units:** `רצף` security prices (`שער ביצוע`) and `B USD/ILS` rates are in **Agorot** (`0.01 ₪`); US stock prices are in `$`; dividend/wire FX rates are in `₪/$`.

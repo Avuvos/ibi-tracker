@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 from tests.support import PF_COLUMNS, TX_COLUMNS, UM_COLUMNS, excel_bytes, tx_row
 
+from app.analytics import compute_dashboard
 from app.db import get_conn, get_settings, update_settings
-from app.drag import compute_dashboard
 from app.imports import import_excel_bytes, sync_workspace_excel_files
 from app.ledger import reconstruct_positions
 

@@ -75,33 +75,33 @@ class LedgerReplayState:
             return
 
         pos = self._get_or_create_position(row, ticker)
-        category = row["category"]
-
-        if category in (TransactionCategory.BUY, TransactionCategory.SELL, TransactionCategory.STOCK_SPLIT):
-            self._apply_trade(pos, TradeRow.from_row(row))
-        elif category == TransactionCategory.DIVIDEND:
-            pos.dividends_gross += float(row["fx_amount"]) if row["currency"] == Currency.USD else float(row["ils_amount"])
-        elif category == TransactionCategory.TAX and row["sub_category"] == TransactionSubCategory.DIVIDEND_TAX:
-            pos.dividends_tax += abs(float(row["fx_amount"]) if row["currency"] == Currency.USD else float(row["ils_amount"]))
+        match (row["category"], row["sub_category"]):
+            case (TransactionCategory.BUY | TransactionCategory.SELL | TransactionCategory.STOCK_SPLIT, _):
+                self._apply_trade(pos, TradeRow.from_row(row))
+            case (TransactionCategory.DIVIDEND, _):
+                pos.dividends_gross += float(row["fx_amount"]) if row["currency"] == Currency.USD else float(row["ils_amount"])
+            case (TransactionCategory.TAX, TransactionSubCategory.DIVIDEND_TAX):
+                pos.dividends_tax += abs(float(row["fx_amount"]) if row["currency"] == Currency.USD else float(row["ils_amount"]))
 
     def _apply_trade(self, pos: PositionAcc, trade: TradeRow) -> None:
-        if trade.category == TransactionCategory.BUY:
-            pos.security_name = trade.security_name
-            pos.shares = round(pos.shares + trade.quantity, SHARE_DECIMALS)
-            pos.cost_basis += abs(trade.flow)
-            pos.commissions += trade.commission
-            if trade.execution_price is not None:
-                pos.last_trade_price = trade.execution_price
-        elif trade.category == TransactionCategory.STOCK_SPLIT:
-            pos.shares = round(pos.shares + trade.quantity, SHARE_DECIMALS)
-        elif trade.category == TransactionCategory.SELL:
-            cost_removed = pos.avg_cost * trade.quantity
-            pos.realized_pnl += trade.flow - cost_removed
-            pos.shares = round(max(0.0, pos.shares - trade.quantity), SHARE_DECIMALS)
-            pos.cost_basis = max(0.0, pos.cost_basis - cost_removed)
-            pos.commissions += trade.commission
-            if trade.execution_price is not None:
-                pos.last_trade_price = trade.execution_price
+        match trade.category:
+            case TransactionCategory.BUY:
+                pos.security_name = trade.security_name
+                pos.shares = round(pos.shares + trade.quantity, SHARE_DECIMALS)
+                pos.cost_basis += abs(trade.flow)
+                pos.commissions += trade.commission
+                if trade.execution_price is not None:
+                    pos.last_trade_price = trade.execution_price
+            case TransactionCategory.STOCK_SPLIT:
+                pos.shares = round(pos.shares + trade.quantity, SHARE_DECIMALS)
+            case TransactionCategory.SELL:
+                cost_removed = pos.avg_cost * trade.quantity
+                pos.realized_pnl += trade.flow - cost_removed
+                pos.shares = round(max(0.0, pos.shares - trade.quantity), SHARE_DECIMALS)
+                pos.cost_basis = max(0.0, pos.cost_basis - cost_removed)
+                pos.commissions += trade.commission
+                if trade.execution_price is not None:
+                    pos.last_trade_price = trade.execution_price
 
     def total_cost_value_ils(self, usd_ils_rate: float) -> float:
         """Mark cash and cost basis to ILS at the given USD/ILS rate."""
