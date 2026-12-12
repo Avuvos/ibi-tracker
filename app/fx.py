@@ -9,8 +9,8 @@ from typing import Self
 
 import requests
 
-from app.classify import TransactionCategory
 from app.db import get_settings, update_settings
+from app.enums import Currency, FxSource, TransactionCategory, TransactionSubCategory
 
 BOI_SDMX_URL = "https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS?startperiod={start}&endperiod={end}&format=csv"
 DEFAULT_SPREAD_ILS = 0.02
@@ -24,9 +24,9 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
         f"""
         SELECT date_iso, AVG(rate) AS ref_rate FROM (
             SELECT date_iso, execution_price AS rate FROM transactions
-            WHERE (category = '{TransactionCategory.DIVIDEND}' AND currency = 'USD'
-                   OR (category = '{TransactionCategory.DEPOSIT}' AND currency = 'USD')
-                   OR sub_category = 'DIVIDEND_TAX')
+            WHERE (category = '{TransactionCategory.DIVIDEND}' AND currency = '{Currency.USD}'
+                   OR (category = '{TransactionCategory.DEPOSIT}' AND currency = '{Currency.USD}')
+                   OR sub_category = '{TransactionSubCategory.DIVIDEND_TAX}')
               AND execution_price BETWEEN 2.0 AND 6.0
             UNION ALL
             SELECT date_iso, price_or_rate AS rate FROM usd_movements
@@ -37,10 +37,10 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
     ).fetchall()
 
     conn.executemany(
-        """
-        INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'ibi_ref')
-        ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = 'ibi_ref'
-        WHERE fx_rates.source != 'boi'
+        f"""
+        INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, '{FxSource.IBI_REF}')
+        ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = '{FxSource.IBI_REF}'
+        WHERE fx_rates.source != '{FxSource.BOI}'
         """,
         [(r["date_iso"], round(float(r["ref_rate"]), 4)) for r in ref_rows],
     )
@@ -57,12 +57,12 @@ def seed_local_fx_rates(conn: sqlite3.Connection) -> int:
     implied = []
     for r in conv_rows:
         exec_rate = float(r["tot_ils"]) / float(r["tot_usd"])
-        est_mid = exec_rate - DEFAULT_SPREAD_ILS if r["sub_category"] == "BUY_USD" else exec_rate + DEFAULT_SPREAD_ILS
+        est_mid = exec_rate - DEFAULT_SPREAD_ILS if r["sub_category"] == TransactionSubCategory.BUY_USD else exec_rate + DEFAULT_SPREAD_ILS
         if MIN_IMPLIED_USD_ILS <= est_mid <= MAX_IMPLIED_USD_ILS:
             implied.append((r["date_iso"], round(est_mid, 4)))
 
     conn.executemany(
-        "INSERT OR IGNORE INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'ibi_fx_implied')",
+        f"INSERT OR IGNORE INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, '{FxSource.IBI_FX_IMPLIED}')",
         implied,
     )
     return len(ref_rows) + len(implied)
@@ -139,7 +139,7 @@ def ensure_fx_rates(conn: sqlite3.Connection, force_refresh: bool = False) -> di
             rates = _fetch_boi_range(start_d.isoformat(), end_d.isoformat())
             if rates:
                 conn.executemany(
-                    "INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, 'boi') ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = 'boi'",
+                    f"INSERT INTO fx_rates (date_iso, usd_ils, source) VALUES (?, ?, '{FxSource.BOI}') ON CONFLICT(date_iso) DO UPDATE SET usd_ils = excluded.usd_ils, source = '{FxSource.BOI}'",
                     rates,
                 )
                 fetched += len(rates)
@@ -170,7 +170,7 @@ class FxLookup:
     def from_conn(cls, conn: sqlite3.Connection) -> Self:
         """Load cached USD/ILS rates from SQLite."""
         rows = conn.execute("SELECT date_iso, usd_ils, source FROM fx_rates ORDER BY date_iso").fetchall()
-        return cls([(r["date_iso"], float(r["usd_ils"])) for r in rows], has_boi=any(r["source"] == "boi" for r in rows))
+        return cls([(r["date_iso"], float(r["usd_ils"])) for r in rows], has_boi=any(r["source"] == FxSource.BOI for r in rows))
 
     def get(self, date_iso: str, default: float = 3.35) -> float:
         """Return the USD/ILS rate on or before this date."""

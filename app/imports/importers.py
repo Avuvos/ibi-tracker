@@ -17,7 +17,7 @@ ImportFn = Callable[[sqlite3.Connection, pd.DataFrame, WorkbookImport], dict[str
 
 
 def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, job: WorkbookImport) -> dict[str, Any]:
-    parsed_dates, export_year, min_date, max_date, saved_name = prepare_file_dates(df, IbiExportKind.TRANSACTIONS, job)
+    prepared = prepare_file_dates(df, IbiExportKind.TRANSACTIONS, job)
     records = df.to_dict(orient="records")
     day_counter: dict[str, int] = {}
     rows: list[tuple[Any, ...]] = []
@@ -25,7 +25,7 @@ def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, job: Workbo
     # IBI exports transactions newest-first; iterate bottom-to-top for true chronological sequence
     for idx in range(len(records) - 1, -1, -1):
         r = records[idx]
-        date_iso, date_display, yr = parsed_dates[idx]
+        date_iso, date_display, yr = prepared.parsed_dates[idx]
         chrono_idx = day_counter.get(date_iso, 0)
         day_counter[date_iso] = chrono_idx + 1
 
@@ -70,11 +70,11 @@ def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, job: Workbo
                 category,
                 sub_category,
                 int(is_memo),
-                saved_name,
+                prepared.saved_name,
             )
         )
 
-    conn.execute("DELETE FROM transactions WHERE date_iso BETWEEN ? AND ?", (min_date, max_date))
+    conn.execute("DELETE FROM transactions WHERE date_iso BETWEEN ? AND ?", (prepared.min_date, prepared.max_date))
     conn.executemany(
         """
         INSERT INTO transactions (
@@ -85,18 +85,18 @@ def _import_transactions(conn: sqlite3.Connection, df: pd.DataFrame, job: Workbo
         """,
         rows,
     )
-    return finalize_import(conn, IbiExportKind.TRANSACTIONS, export_year, saved_name, len(rows), min_date, max_date, job)
+    return finalize_import(conn, job, prepared)
 
 
 def _import_usd_movements(conn: sqlite3.Connection, df: pd.DataFrame, job: WorkbookImport) -> dict[str, Any]:
-    parsed_dates, export_year, min_date, max_date, saved_name = prepare_file_dates(df, IbiExportKind.USD_MOVEMENTS, job)
+    prepared = prepare_file_dates(df, IbiExportKind.USD_MOVEMENTS, job)
     records = df.to_dict(orient="records")
     day_counter: dict[str, int] = {}
     rows: list[tuple[Any, ...]] = []
 
     for idx in range(len(records) - 1, -1, -1):
         r = records[idx]
-        date_iso, date_display, yr = parsed_dates[idx]
+        date_iso, date_display, yr = prepared.parsed_dates[idx]
         chrono_idx = day_counter.get(date_iso, 0)
         day_counter[date_iso] = chrono_idx + 1
 
@@ -116,11 +116,11 @@ def _import_usd_movements(conn: sqlite3.Connection, df: pd.DataFrame, job: Workb
                 cell_float(r["עמלות נלוות"]),
                 cell_float(r['תמורה במט"ח']),
                 cell_float(r["יתרה במטבע"]),
-                saved_name,
+                prepared.saved_name,
             )
         )
 
-    conn.execute("DELETE FROM usd_movements WHERE date_iso BETWEEN ? AND ?", (min_date, max_date))
+    conn.execute("DELETE FROM usd_movements WHERE date_iso BETWEEN ? AND ?", (prepared.min_date, prepared.max_date))
     conn.executemany(
         """
         INSERT INTO usd_movements (
@@ -130,21 +130,21 @@ def _import_usd_movements(conn: sqlite3.Connection, df: pd.DataFrame, job: Workb
         """,
         rows,
     )
-    return finalize_import(conn, IbiExportKind.USD_MOVEMENTS, export_year, saved_name, len(rows), min_date, max_date, job)
+    return finalize_import(conn, job, prepared)
 
 
 def _import_portfolio(conn: sqlite3.Connection, df: pd.DataFrame, job: WorkbookImport) -> dict[str, Any]:
-    parsed_dates, export_year, min_date, max_date, saved_name = prepare_file_dates(df, IbiExportKind.PORTFOLIO, job)
+    prepared = prepare_file_dates(df, IbiExportKind.PORTFOLIO, job)
     anchor_rows: list[tuple[Any, ...]] = []
     regular_rows: list[tuple[Any, ...]] = []
 
     for idx, r in enumerate(df.to_dict(orient="records")):
-        date_iso, date_display, yr = parsed_dates[idx]
+        date_iso, date_display, yr = prepared.parsed_dates[idx]
         acct_val = cell_float(r["ערך החשבון"])
         nom_ret = cell_float(r["נומינלית"])
         dep_wd = cell_float(r["הפקדה/משיכה"])
-        is_anchor = int(idx == 0 and yr < export_year and nom_ret == 0.0 and dep_wd == 0.0)
-        tup = (date_iso, date_display, yr, acct_val, nom_ret, dep_wd, is_anchor, saved_name)
+        is_anchor = int(idx == 0 and yr < prepared.export_year and nom_ret == 0.0 and dep_wd == 0.0)
+        tup = (date_iso, date_display, yr, acct_val, nom_ret, dep_wd, is_anchor, prepared.saved_name)
         (anchor_rows if is_anchor else regular_rows).append(tup)
 
     if regular_rows:
@@ -165,7 +165,7 @@ def _import_portfolio(conn: sqlite3.Connection, df: pd.DataFrame, job: WorkbookI
         """,
         anchor_rows,
     )
-    return finalize_import(conn, IbiExportKind.PORTFOLIO, export_year, saved_name, len(df), min_date, max_date, job)
+    return finalize_import(conn, job, prepared)
 
 
 IMPORTERS: dict[IbiExportKind, ImportFn] = {

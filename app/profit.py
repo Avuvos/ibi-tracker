@@ -4,7 +4,7 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
-from app.classify import TransactionCategory
+from app.enums import Currency, TransactionCategory, TransactionSubCategory, ValuationMode
 from app.fx import FxLookup
 
 
@@ -35,13 +35,13 @@ def compute_profit_attribution(
         ticker = r["clean_ticker"]
         if not ticker:
             continue
-        is_tase = r["sub_category"] in ("TASE_BUY", "TASE_SELL") or ticker.isdigit()
-        cur = "ILS" if is_tase else "USD"
+        is_tase = r["sub_category"] in (TransactionSubCategory.TASE_BUY, TransactionSubCategory.TASE_SELL) or ticker.isdigit()
+        cur = Currency.ILS if is_tase else Currency.USD
         h = holdings.setdefault(ticker, {"cur": cur, "shares": 0.0, "gross_cost": 0.0})
 
         qty = float(r["quantity"])
         comm = float(r["total_commission"])
-        flow = float(r["fx_amount"]) if cur == "USD" else float(r["ils_amount"])
+        flow = float(r["fx_amount"]) if cur == Currency.USD else float(r["ils_amount"])
         category = r["category"]
 
         if category == TransactionCategory.BUY:
@@ -59,7 +59,7 @@ def compute_profit_attribution(
             yr = int(r["year"])
             rate = fx.get(r["date_iso"])
             sell_count_by_year[yr] += 1
-            if cur == "USD":
+            if cur == Currency.USD:
                 realized_usd_by_year[yr] += gain_native
                 realized_ils_by_year[yr] += gain_native * rate
             else:
@@ -89,7 +89,7 @@ def compute_profit_attribution(
 
     fx_impact_ils = round(net_profit_ils - (net_profit_usd * latest_fx), 2) if performance["has_timeline"] else 0.0
 
-    unrealized_ils = round(net_profit_ils + drag_ils - realized_ils - div_gross_ils - credits_ils - fx_impact_ils, 2) if performance["valuation_mode"] == "portfolio_mtm" else 0.0
+    unrealized_ils = round(net_profit_ils + drag_ils - realized_ils - div_gross_ils - credits_ils - fx_impact_ils, 2) if performance["valuation_mode"] == ValuationMode.PORTFOLIO_MTM else 0.0
 
     unrealized_usd = round(unrealized_ils / latest_fx, 2) if latest_fx > 0 else 0.0
 

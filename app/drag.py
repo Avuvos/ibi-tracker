@@ -4,8 +4,8 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
-from app.classify import TransactionCategory
-from app.db import get_settings
+from app.db import AppSettings
+from app.enums import Currency, FxSource, FxSpreadMode, TransactionCategory, TransactionSubCategory
 from app.fx import FxLookup
 from app.positions import compute_closed_deals, reconstruct_positions
 from app.profit import compute_profit_attribution
@@ -20,17 +20,17 @@ def _compute_cgt_for_year(tx_year_rows: list[sqlite3.Row], fx: FxLookup) -> dict
         last_date = r["date_iso"]
         rate = fx.get(last_date)
         sub = r["sub_category"]
-        if sub == "CAPITAL_GAINS_TAX":
+        if sub == TransactionSubCategory.CAPITAL_GAINS_TAX:
             amt = abs(float(r["ils_amount"]))
             paid_ils += amt
             paid_usd += amt / rate
-        elif sub == "TAX_REFUND":
+        elif sub == TransactionSubCategory.TAX_REFUND:
             amt = float(r["ils_amount"])
             refund_ils += amt
             refund_usd += amt / rate
-        elif sub == "TAX_PAYABLE_ACCRUAL":
+        elif sub == TransactionSubCategory.TAX_PAYABLE_ACCRUAL:
             accrued_ils += float(r["quantity"])
-        elif sub == "TAX_SHIELD_ACCRUAL":
+        elif sub == TransactionSubCategory.TAX_SHIELD_ACCRUAL:
             shields_ils += float(r["quantity"])
 
     settled_ils = round(paid_ils - refund_ils, 2)
@@ -81,7 +81,7 @@ def compute_broker_drag(
 
         if c_amt > 0:
             comm["trade_count"] += 1
-            if r["currency"] == "ILS":
+            if r["currency"] == Currency.ILS:
                 comm["ils_native"] += c_amt
                 comm["total_ils"] += c_amt
                 comm["total_usd"] += c_amt / rate
@@ -95,19 +95,19 @@ def compute_broker_drag(
             handling["count"] += 1
             handling["total_ils"] += amt
             handling["total_usd"] += amt / rate
-        elif sub_category == "DEBIT_INTEREST":
+        elif sub_category == TransactionSubCategory.DEBIT_INTEREST:
             amt = abs(float(r["ils_amount"]))
             debit_int["count"] += 1
             debit_int["total_ils"] += amt
             debit_int["total_usd"] += amt / rate
-        elif sub_category == "CREDIT_INTEREST":
+        elif sub_category == TransactionSubCategory.CREDIT_INTEREST:
             account_credits["credit_interest_ils"] += float(r["ils_amount"])
         elif category == TransactionCategory.PROMO_BONUS:
             account_credits["promo_bonus_ils"] += float(r["ils_amount"])
         elif category == TransactionCategory.FX_CONVERSION:
             usd_q, ils_v = abs(float(r["quantity"])), abs(float(r["ils_amount"]))
             fair = usd_q * rate
-            spread = (ils_v - fair) if sub_category == "BUY_USD" else (fair - ils_v)
+            spread = (ils_v - fair) if sub_category == TransactionSubCategory.BUY_USD else (fair - ils_v)
             fx_acc["count"] += 1
             fx_acc["usd_vol"] += usd_q
             fx_acc["ils_vol"] += ils_v
@@ -117,7 +117,7 @@ def compute_broker_drag(
         elif category == TransactionCategory.DIVIDEND:
             div["count"] += 1
             ref = float(r["execution_price"]) if (r["execution_price"] and r["execution_price"] > 0) else rate
-            if r["currency"] == "USD":
+            if r["currency"] == Currency.USD:
                 d_usd = float(r["fx_amount"])
                 div["gross_usd"] += d_usd
                 div["gross_ils"] += d_usd * ref
@@ -125,9 +125,9 @@ def compute_broker_drag(
                 d_ils = float(r["ils_amount"])
                 div["gross_ils"] += d_ils
                 div["gross_usd"] += d_ils / rate
-        elif sub_category == "DIVIDEND_TAX":
+        elif sub_category == TransactionSubCategory.DIVIDEND_TAX:
             ref = float(r["execution_price"]) if (r["execution_price"] and r["execution_price"] > 0) else rate
-            if r["currency"] == "USD":
+            if r["currency"] == Currency.USD:
                 t_usd = abs(float(r["fx_amount"]))
                 div["tax_usd"] += t_usd
                 div["tax_ils"] += t_usd * ref
@@ -141,8 +141,8 @@ def compute_broker_drag(
     avg_exec = (fx_acc["ils_vol"] / usd_vol) if usd_vol > 0 else 0.0
     avg_ref = (fx_acc["ref_cost_ils"] / usd_vol) if usd_vol > 0 else 0.0
     manual_usd = (manual_ils / avg_ref) if avg_ref > 0 else 0.0
-    active_fx_ils = round(fx_acc["boi_ils"] if fx_mode == "boi" else manual_ils, 2)
-    active_fx_usd = round(fx_acc["boi_usd"] if fx_mode == "boi" else manual_usd, 2)
+    active_fx_ils = round(fx_acc["boi_ils"] if fx_mode == FxSpreadMode.BOI else manual_ils, 2)
+    active_fx_usd = round(fx_acc["boi_usd"] if fx_mode == FxSpreadMode.BOI else manual_usd, 2)
 
     cgt_keys = (
         "paid_cash_ils",
@@ -219,12 +219,9 @@ def compute_broker_drag(
 
 def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict[str, Any]:
     """Build the dashboard payload for one year or the full history."""
-    settings = get_settings(conn)
-    fx_mode = settings.get("fx_spread_mode", "boi")
-    try:
-        manual_agorot = float(settings.get("fx_manual_agorot", "2.0"))
-    except ValueError:
-        manual_agorot = 2.0
+    settings = AppSettings.from_conn(conn)
+    fx_mode = settings.fx_spread_mode
+    manual_agorot = settings.fx_manual_agorot
 
     fx = FxLookup.from_conn(conn)
     years = [
@@ -255,8 +252,8 @@ def compute_dashboard(conn: sqlite3.Connection, year: int | None = None) -> dict
     return {
         "scope_year": year,
         "available_years": years,
-        "fx_source": "boi" if fx.has_boi else "local_ibi_files",
-        "settings": {"fx_spread_mode": fx_mode, "fx_manual_agorot": manual_agorot},
+        "fx_source": FxSource.BOI if fx.has_boi else FxSource.LOCAL_IBI_FILES,
+        "settings": {"fx_spread_mode": str(fx_mode), "fx_manual_agorot": manual_agorot},
         "transfers": transfers,
         "performance": performance,
         "profit_attribution": profit_attribution,

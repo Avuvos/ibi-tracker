@@ -46,11 +46,24 @@ class WorkbookImport:
         return cls(filename, content, hashlib.sha256(content).hexdigest(), save_canonical, canonical_dir)
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedImport:
+    """Validated dates and target filename computed before row insertion."""
+
+    file_kind: IbiExportKind
+    parsed_dates: list[tuple[str, str, int]]
+    export_year: int
+    min_date: str
+    max_date: str
+    saved_name: str
+    row_count: int = 0
+
+
 def prepare_file_dates(
     df: pd.DataFrame,
     file_kind: IbiExportKind,
     job: WorkbookImport,
-) -> tuple[list[tuple[str, str, int]], int, str, str, str]:
+) -> PreparedImport:
     """Parse row dates and choose the ``source_file`` label (canonical or original name)."""
     parsed_dates = [parse_ibi_date(v) for v in df["תאריך"]]
     export_yr, min_date, max_date = export_year(df, file_kind)
@@ -60,7 +73,15 @@ def prepare_file_dates(
     if job.save_canonical:
         saved_name = maybe_save_canonical(job.content, file_kind, export_yr, check_min, job.canonical_dir)
 
-    return parsed_dates, export_yr, min_date, max_date, saved_name
+    return PreparedImport(
+        file_kind=file_kind,
+        parsed_dates=parsed_dates,
+        export_year=export_yr,
+        min_date=min_date,
+        max_date=max_date,
+        saved_name=saved_name,
+        row_count=len(df),
+    )
 
 
 def maybe_save_canonical(content: bytes, file_kind: IbiExportKind, year: int, new_min_date: str, canonical_dir: Path) -> str:
@@ -78,22 +99,17 @@ def maybe_save_canonical(content: bytes, file_kind: IbiExportKind, year: int, ne
 
 def finalize_import(
     conn: sqlite3.Connection,
-    file_kind: IbiExportKind,
-    export_year: int,
-    saved_name: str,
-    row_count: int,
-    min_date: str,
-    max_date: str,
     job: WorkbookImport,
+    prepared: PreparedImport,
 ) -> dict[str, Any]:
     """Upsert ``imported_files`` and return API-facing import metadata."""
-    file_key = f"{file_kind}_{export_year}"
+    file_key = f"{prepared.file_kind}_{prepared.export_year}"
     existing = conn.execute("SELECT min_date, max_date FROM imported_files WHERE file_key = ?", (file_key,)).fetchone()
-    eff_min = min(min_date, existing["min_date"]) if existing else min_date
-    eff_max = max(max_date, existing["max_date"]) if existing else max_date
+    eff_min = min(prepared.min_date, existing["min_date"]) if existing else prepared.min_date
+    eff_max = max(prepared.max_date, existing["max_date"]) if existing else prepared.max_date
 
-    table = EXPORT_KIND_TO_TABLE[file_kind]
-    actual_cnt = conn.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE year = ?", (export_year,)).fetchone()["cnt"]
+    table = EXPORT_KIND_TO_TABLE[prepared.file_kind]
+    actual_cnt = conn.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE year = ?", (prepared.export_year,)).fetchone()["cnt"]
 
     conn.execute(
         """
@@ -105,13 +121,23 @@ def finalize_import(
             min_date = excluded.min_date, max_date = excluded.max_date,
             sha256 = excluded.sha256, imported_at = excluded.imported_at
         """,
-        (file_key, saved_name, str(file_kind), export_year, actual_cnt, eff_min, eff_max, job.sha256, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        (
+            file_key,
+            prepared.saved_name,
+            str(prepared.file_kind),
+            prepared.export_year,
+            actual_cnt,
+            eff_min,
+            eff_max,
+            job.sha256,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        ),
     )
     return {
-        "file_kind": str(file_kind),
-        "dominant_year": export_year,
-        "saved_filename": saved_name,
-        "rows_imported": row_count,
-        "min_date": min_date,
-        "max_date": max_date,
+        "file_kind": str(prepared.file_kind),
+        "dominant_year": prepared.export_year,
+        "saved_filename": prepared.saved_name,
+        "rows_imported": prepared.row_count,
+        "min_date": prepared.min_date,
+        "max_date": prepared.max_date,
     }

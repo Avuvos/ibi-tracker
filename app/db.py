@@ -3,11 +3,44 @@
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
+
+from app.enums import FxSpreadMode
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 DEFAULT_DB_PATH = DATA_DIR / "ibi_tracker.db"
+DEFAULT_MANUAL_AGOROT = 2.0
+
+
+@dataclass(frozen=True, slots=True)
+class AppSettings:
+    """Validated runtime settings persisted in SQLite."""
+
+    fx_spread_mode: FxSpreadMode = FxSpreadMode.BOI
+    fx_manual_agorot: float = DEFAULT_MANUAL_AGOROT
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, str]) -> Self:
+        """Parse settings rows with safe defaults on invalid values."""
+        mode_raw = raw.get("fx_spread_mode", FxSpreadMode.BOI)
+        try:
+            mode = FxSpreadMode(mode_raw)
+        except ValueError:
+            mode = FxSpreadMode.BOI
+        try:
+            agorot = float(raw.get("fx_manual_agorot", str(DEFAULT_MANUAL_AGOROT)))
+        except ValueError:
+            agorot = DEFAULT_MANUAL_AGOROT
+        return cls(fx_spread_mode=mode, fx_manual_agorot=agorot)
+
+    @classmethod
+    def from_conn(cls, conn: sqlite3.Connection) -> Self:
+        """Load validated application settings from SQLite."""
+        return cls.from_dict(get_settings(conn))
+
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS transactions (
@@ -108,7 +141,7 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
         conn.executescript(SCHEMA_SQL)
         conn.executemany(
             "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
-            [("fx_spread_mode", "boi"), ("fx_manual_agorot", "2.0")],
+            [("fx_spread_mode", FxSpreadMode.BOI), ("fx_manual_agorot", str(DEFAULT_MANUAL_AGOROT))],
         )
 
 

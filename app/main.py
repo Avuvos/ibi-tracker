@@ -10,9 +10,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.classify import TransactionCategory
 from app.db import DATA_DIR, DEFAULT_DB_PATH, get_conn, init_db, update_settings
 from app.drag import compute_dashboard
+from app.enums import FxSpreadMode, TransactionCategory
 from app.fx import ensure_fx_rates
 from app.imports import import_excel_bytes, sync_workspace_excel_files
 from app.positions import query_transactions
@@ -112,14 +112,14 @@ def create_app(
             fx_res = ensure_fx_rates(conn, force_refresh=True)
             if fx_res["status"] == "local_failover":
                 raise HTTPException(status_code=502, detail="Bank of Israel API unreachable; using local IBI failover rates.")
-            update_settings(conn, {"fx_spread_mode": "boi"})
+            update_settings(conn, {"fx_spread_mode": FxSpreadMode.BOI})
             return {"status": "ok", "fx_sync": fx_res}
 
     @app.put("/api/settings")
     def put_settings(payload: SettingsUpdate) -> dict[str, Any]:
         updates: dict[str, str] = {}
         if payload.fx_spread_mode is not None:
-            if payload.fx_spread_mode not in ("boi", "manual"):
+            if payload.fx_spread_mode not in (FxSpreadMode.BOI, FxSpreadMode.MANUAL):
                 raise HTTPException(status_code=400, detail="fx_spread_mode must be 'boi' or 'manual'.")
             updates["fx_spread_mode"] = payload.fx_spread_mode
         if payload.fx_manual_agorot is not None:
@@ -128,7 +128,7 @@ def create_app(
             updates["fx_manual_agorot"] = str(payload.fx_manual_agorot)
 
         with get_conn(db_path) as conn:
-            if updates.get("fx_spread_mode") == "boi":
+            if updates.get("fx_spread_mode") == FxSpreadMode.BOI:
                 ensure_fx_rates(conn)
             return {"status": "ok", "settings": update_settings(conn, updates)}
 

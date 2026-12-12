@@ -4,7 +4,7 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
-from app.classify import TransactionCategory
+from app.enums import Currency, TransactionCategory, ValuationMode
 from app.fx import FxLookup
 from app.positions import LedgerReplayState
 
@@ -23,7 +23,7 @@ def compute_transfer_valuations(
         if r["category"] not in (TransactionCategory.DEPOSIT, TransactionCategory.WITHDRAWAL):
             continue
         dt = r["date_iso"]
-        if r["currency"] == "ILS":
+        if r["currency"] == Currency.ILS:
             ils_val = float(r["ils_amount"])
             ils_by_date[dt] += ils_val
             rate = fx.get(dt)
@@ -75,7 +75,7 @@ def compute_transfers_and_timeline(
             dep_cnt += 1
             dep_ils += tv["ils_val"]
             dep_usd += tv["usd_val"]
-            if r["currency"] == "ILS":
+            if r["currency"] == Currency.ILS:
                 ils_bank_ils += tv["ils_val"]
             else:
                 usd_wire_usd += tv["usd_val"]
@@ -113,14 +113,14 @@ def compute_transfers_and_timeline(
 
     scoped_has_tx = any(year is None or int(r["year"]) == year for r in all_tx)
     if pf_scope:
-        valuation_mode = "portfolio_mtm"
+        valuation_mode = ValuationMode.PORTFOLIO_MTM
         series, start_ils, start_usd, twr_pct = _build_mtm_series(pf_scope, prior_pf, transfer_usd_by_date, fx, year)
     elif scoped_has_tx:
-        valuation_mode = "ledger_cost_basis"
+        valuation_mode = ValuationMode.LEDGER_COST_BASIS
         series, start_ils, start_usd = _build_cost_basis_series(all_tx, transfer_vals, fx, year)
         twr_pct = None
     else:
-        valuation_mode, series, start_ils, start_usd, twr_pct = "empty", [], 0.0, 0.0, None
+        valuation_mode, series, start_ils, start_usd, twr_pct = ValuationMode.EMPTY, [], 0.0, 0.0, None
 
     if series:
         end_pt = series[-1]

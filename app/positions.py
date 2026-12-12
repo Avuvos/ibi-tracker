@@ -4,7 +4,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.classify import TransactionCategory
+from app.enums import Currency, DealStatus, Market, TransactionCategory, TransactionSubCategory
 from app.fx import FxLookup
 
 SHARE_DUST = 1e-6
@@ -111,19 +111,19 @@ class LedgerReplayState:
 
         pos = self.positions.get(ticker)
         if pos is None:
-            is_tase = r["sub_category"] in ("TASE_BUY", "TASE_SELL") or ticker.isdigit()
+            is_tase = r["sub_category"] in (TransactionSubCategory.TASE_BUY, TransactionSubCategory.TASE_SELL) or ticker.isdigit()
             pos = PositionAcc(
                 ticker=ticker,
                 security_name=r["security_name"],
-                market="TASE" if is_tase else "US",
-                currency="ILS" if is_tase else "USD",
+                market=Market.TASE if is_tase else Market.US,
+                currency=Currency.ILS if is_tase else Currency.USD,
             )
             self.positions[ticker] = pos
 
         category = r["category"]
         qty = float(r["quantity"])
         comm = float(r["total_commission"])
-        flow = float(r["fx_amount"]) if pos.currency == "USD" else float(r["ils_amount"])
+        flow = float(r["fx_amount"]) if pos.currency == Currency.USD else float(r["ils_amount"])
 
         if category == TransactionCategory.BUY:
             pos.security_name = r["security_name"]
@@ -131,7 +131,7 @@ class LedgerReplayState:
             pos.cost_basis += abs(flow)
             pos.commissions += comm
             if r["execution_price"]:
-                pos.last_trade_price = round(float(r["execution_price"]) * (0.01 if pos.market == "TASE" else 1.0), 2)
+                pos.last_trade_price = round(float(r["execution_price"]) * (0.01 if pos.market == Market.TASE else 1.0), 2)
         elif category == TransactionCategory.STOCK_SPLIT:
             pos.shares = round(pos.shares + qty, 6)
         elif category == TransactionCategory.SELL:
@@ -142,16 +142,16 @@ class LedgerReplayState:
             pos.cost_basis = max(0.0, pos.cost_basis - cost_removed)
             pos.commissions += comm
             if r["execution_price"]:
-                pos.last_trade_price = round(float(r["execution_price"]) * (0.01 if pos.market == "TASE" else 1.0), 2)
+                pos.last_trade_price = round(float(r["execution_price"]) * (0.01 if pos.market == Market.TASE else 1.0), 2)
         elif category == TransactionCategory.DIVIDEND:
-            pos.dividends_gross += float(r["fx_amount"]) if r["currency"] == "USD" else float(r["ils_amount"])
-        elif category == TransactionCategory.TAX and r["sub_category"] == "DIVIDEND_TAX":
-            pos.dividends_tax += abs(float(r["fx_amount"]) if r["currency"] == "USD" else float(r["ils_amount"]))
+            pos.dividends_gross += float(r["fx_amount"]) if r["currency"] == Currency.USD else float(r["ils_amount"])
+        elif category == TransactionCategory.TAX and r["sub_category"] == TransactionSubCategory.DIVIDEND_TAX:
+            pos.dividends_tax += abs(float(r["fx_amount"]) if r["currency"] == Currency.USD else float(r["ils_amount"]))
 
     def total_cost_value_ils(self, usd_ils_rate: float) -> float:
         """Mark cash and cost basis to ILS at the given rate."""
-        tase_cost = sum(p.cost_basis for p in self.positions.values() if p.currency == "ILS")
-        us_cost = sum(p.cost_basis for p in self.positions.values() if p.currency == "USD")
+        tase_cost = sum(p.cost_basis for p in self.positions.values() if p.currency == Currency.ILS)
+        us_cost = sum(p.cost_basis for p in self.positions.values() if p.currency == Currency.USD)
         return round(self.ils_cash + tase_cost + (self.usd_cash + us_cost) * usd_ils_rate, 2)
 
 
@@ -219,7 +219,7 @@ def query_transactions(
     if category == "COMMISSION":
         clauses.append("total_commission > 0")
     elif category == "FEE":
-        clauses.append(f"(category = '{TransactionCategory.HANDLING_FEE}' OR sub_category = 'DEBIT_INTEREST' OR total_commission > 0)")
+        clauses.append(f"(category = '{TransactionCategory.HANDLING_FEE}' OR sub_category = '{TransactionSubCategory.DEBIT_INTEREST}' OR total_commission > 0)")
     elif category:
         clauses.append("category = ?")
         params.append(category)
@@ -254,19 +254,19 @@ def compute_closed_deals(all_tx: list[sqlite3.Row], fx: FxLookup, year: int | No
 
         t = trackers.get(ticker)
         if t is None:
-            is_tase = r["sub_category"] in ("TASE_BUY", "TASE_SELL") or ticker.isdigit()
+            is_tase = r["sub_category"] in (TransactionSubCategory.TASE_BUY, TransactionSubCategory.TASE_SELL) or ticker.isdigit()
             t = _DealTracker(
                 ticker=ticker,
                 security_name=r["security_name"],
-                market="TASE" if is_tase else "US",
-                currency="ILS" if is_tase else "USD",
+                market=Market.TASE if is_tase else Market.US,
+                currency=Currency.ILS if is_tase else Currency.USD,
             )
             trackers[ticker] = t
 
         qty = float(r["quantity"])
         comm = float(r["total_commission"])
-        flow = float(r["fx_amount"]) if t.currency == "USD" else float(r["ils_amount"])
-        exec_price = round(float(r["execution_price"]) * (0.01 if t.market == "TASE" else 1.0), 2) if r["execution_price"] else None
+        flow = float(r["fx_amount"]) if t.currency == Currency.USD else float(r["ils_amount"])
+        exec_price = round(float(r["execution_price"]) * (0.01 if t.market == Market.TASE else 1.0), 2) if r["execution_price"] else None
         tx_year = int(r["year"])
 
         if category == TransactionCategory.BUY:
@@ -324,8 +324,8 @@ def compute_closed_deals(all_tx: list[sqlite3.Row], fx: FxLookup, year: int | No
             proceeds = flow
             pnl = proceeds - cost_removed
             rate = fx.get(r["date_iso"])
-            pnl_ils = pnl * rate if t.currency == "USD" else pnl
-            pnl_usd = pnl if t.currency == "USD" else (pnl / rate if rate > 0 else 0.0)
+            pnl_ils = pnl * rate if t.currency == Currency.USD else pnl
+            pnl_usd = pnl if t.currency == Currency.USD else (pnl / rate if rate > 0 else 0.0)
 
             t.shares = round(max(0.0, t.shares - qty), 6)
             t.cost_basis = max(0.0, t.cost_basis - cost_removed)
@@ -362,13 +362,13 @@ def compute_closed_deals(all_tx: list[sqlite3.Row], fx: FxLookup, year: int | No
                 )
 
             if t.shares <= SHARE_DUST:
-                t.finalize_cycle("closed", year)
+                t.finalize_cycle(DealStatus.CLOSED, year)
                 t.reset_cycle()
 
     stocks: list[dict[str, Any]] = []
     for t in trackers.values():
         if t.cycle_sells_in_scope:
-            t.finalize_cycle("partial", year)
+            t.finalize_cycle(DealStatus.PARTIAL, year)
         if not t.closed_deals:
             continue
 
@@ -415,8 +415,8 @@ def compute_closed_deals(all_tx: list[sqlite3.Row], fx: FxLookup, year: int | No
             "ticker_count": len(stocks),
             "deal_count": len(all_deals),
             "sell_count": sum(s["sell_count"] for s in stocks),
-            "usd_realized_pnl": round(sum(s["realized_pnl"] for s in stocks if s["currency"] == "USD"), 2),
-            "ils_realized_pnl": round(sum(s["realized_pnl"] for s in stocks if s["currency"] == "ILS"), 2),
+            "usd_realized_pnl": round(sum(s["realized_pnl"] for s in stocks if s["currency"] == Currency.USD), 2),
+            "ils_realized_pnl": round(sum(s["realized_pnl"] for s in stocks if s["currency"] == Currency.ILS), 2),
             "total_realized_ils": round(sum(s["realized_pnl_ils"] for s in stocks), 2),
             "total_realized_usd": round(sum(s["realized_pnl_usd"] for s in stocks), 2),
             "win_count": sum(1 for d in all_deals if d["realized_pnl"] > 0),
