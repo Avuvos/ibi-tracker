@@ -19,7 +19,7 @@ Personal Israeli brokerage (IBI SPARK) tracker: FastAPI + SQLite (`app/`) and va
 - `app/ledger/` — IBI field parsers (`TradeRow`), Hebrew `סוג פעולה` classifier, `LedgerReplayState` holdings/cash replay, `compute_closed_deals`, and filtered ledger queries (`TransactionFilter`).
 - `app/fx.py` — Incremental Bank of Israel (`RER_USD_ILS`) cache + local IBI failover.
 - `app/analytics/` — Transfer valuation and timelines (`timeline.py`), broker/tax drag (`drag.py`), additive Profit Attribution waterfall (`profit.py`), and `compute_dashboard` (`dashboard.py`).
-- `app/static/` — Zero-build ES-module UI (`app.js`, `chart.js`, `styles.css`, `index.html`).
+- `app/static/` — Zero-build ES-module UI (`app.js`, `format.js`, `chart.js`, `renderers/`, `styles.css`, `index.html`).
 - Reference docs: [README.md](README.md) (IBI SPARK export guide).
 
 ## Critical IBI Accounting Invariants (Do Not Break)

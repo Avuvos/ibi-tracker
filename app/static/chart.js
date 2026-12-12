@@ -1,23 +1,4 @@
-export const fmtMoney = (n, cur = "ILS", decimals = 0) => {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  const sign = n < 0 ? "-" : "";
-  const sym = cur === "USD" ? "$" : "₪";
-  return `${sign}${sym}${Math.abs(n).toLocaleString("en-US", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  })}`;
-};
-
-export const fmtSigned = (n, cur = "ILS", decimals = 0) => {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  const abs = fmtMoney(Math.abs(n), cur, decimals);
-  return n > 0 ? `+${abs}` : n < 0 ? `-${abs}` : abs;
-};
-
-export const fmtPct = (n) => {
-  if (n === null || n === undefined || Number.isNaN(n)) return "0.00%";
-  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
-};
+import { fmtMoney, fmtPct, fmtSigned } from "./format.js";
 
 let chartGeometry = null;
 
@@ -29,6 +10,116 @@ function strokeSeries(ctx, vals, xOf, yOf, color, width, dash = []) {
   vals.forEach((v, i) => (i === 0 ? ctx.moveTo(xOf(i), yOf(v)) : ctx.lineTo(xOf(i), yOf(v))));
   ctx.stroke();
   ctx.setLineDash([]);
+}
+
+function computeChartScales(series, isUsd, width, height, showFxOverlay) {
+  const pad = { top: 18, right: showFxOverlay ? 58 : 20, bottom: 32, left: 74 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const portVals = series.map((d) => (isUsd ? d.portfolio_usd : d.portfolio_ils));
+  const invVals = series.map((d) => (isUsd ? d.invested_usd : d.invested_ils));
+  const fxVals = series.map((d) => d.usd_ils_rate);
+
+  let minVal = Math.min(...portVals, ...invVals);
+  let maxVal = Math.max(...portVals, ...invVals);
+  if (minVal > 0 && minVal < maxVal * 0.25) minVal = 0;
+  const span = Math.max(maxVal - minVal, 100);
+  maxVal += span * 0.06;
+  if (minVal > 0) minVal = Math.max(0, minVal - span * 0.05);
+
+  let minFx = Math.min(...fxVals);
+  let maxFx = Math.max(...fxVals);
+  const fxSpan = Math.max(maxFx - minFx, 0.15);
+  minFx -= fxSpan * 0.12;
+  maxFx += fxSpan * 0.12;
+
+  const xOf = (i) => pad.left + (i / (series.length - 1)) * plotW;
+  const yOf = (v) => pad.top + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
+  const yOfFx = (f) => pad.top + plotH - ((f - minFx) / (maxFx - minFx)) * plotH;
+
+  return { pad, plotW, plotH, portVals, invVals, fxVals, minVal, maxVal, minFx, maxFx, xOf, yOf, yOfFx };
+}
+
+function drawAxesAndGrid(ctx, series, scales, curCode, width, showFxOverlay) {
+  const { pad, plotH, minVal, maxVal, minFx, maxFx, xOf, yOf } = scales;
+  const isUsd = curCode === "USD";
+
+  ctx.font = "11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.textBaseline = "middle";
+  for (let t = 0; t <= 5; t++) {
+    const val = minVal + ((maxVal - minVal) * t) / 5;
+    const y = yOf(val);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#64748b";
+    const label = Math.abs(val) >= 1000 ? `${isUsd ? "$" : "₪"}${(val / 1000).toFixed(0)}k` : fmtMoney(val, curCode);
+    ctx.fillText(label, pad.left - 8, y);
+
+    if (showFxOverlay) {
+      const fxTick = minFx + ((maxFx - minFx) * t) / 5;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#b45309";
+      ctx.fillText(`₪${fxTick.toFixed(2)}`, width - pad.right + 8, y);
+    }
+  }
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const xTicks = Math.min(7, series.length - 1);
+  for (let k = 0; k <= xTicks; k++) {
+    const idx = Math.round((k / xTicks) * (series.length - 1));
+    ctx.fillStyle = "#64748b";
+    ctx.fillText(series[idx].date_display, xOf(idx), pad.top + plotH + 9);
+  }
+}
+
+function drawSeriesLines(ctx, scales, showFxOverlay) {
+  const { portVals, invVals, fxVals, minVal, xOf, yOf, yOfFx } = scales;
+
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(minVal));
+  portVals.forEach((v, i) => ctx.lineTo(xOf(i), yOf(v)));
+  ctx.lineTo(xOf(portVals.length - 1), yOf(minVal));
+  ctx.closePath();
+  ctx.fillStyle = "rgba(29, 78, 216, 0.08)";
+  ctx.fill();
+
+  if (showFxOverlay) strokeSeries(ctx, fxVals, xOf, yOfFx, "rgba(217, 119, 6, 0.72)", 1.6);
+  strokeSeries(ctx, invVals, xOf, yOf, "#64748b", 1.8, [5, 4]);
+  strokeSeries(ctx, portVals, xOf, yOf, "#1d4ed8", 2.3);
+}
+
+function drawHoverCrosshair(ctx, scales, hoverIdx, showFxOverlay) {
+  if (hoverIdx === null || hoverIdx < 0 || hoverIdx >= scales.portVals.length) return;
+  const { pad, plotH, portVals, invVals, fxVals, xOf, yOf, yOfFx } = scales;
+  const hx = xOf(hoverIdx);
+
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(hx, pad.top);
+  ctx.lineTo(hx, pad.top + plotH);
+  ctx.stroke();
+
+  const dots = [
+    [yOf(invVals[hoverIdx]), "#64748b", 4],
+    [yOf(portVals[hoverIdx]), "#1d4ed8", 4.5],
+  ];
+  if (showFxOverlay) dots.push([yOfFx(fxVals[hoverIdx]), "#d97706", 3.8]);
+
+  for (const [yv, col, r] of dots) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(hx, yv, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 export function drawTimelineChart(dashboard, currency, showFxOverlay = true, hoverIdx = null) {
@@ -66,103 +157,12 @@ export function drawTimelineChart(dashboard, currency, showFxOverlay = true, hov
     return;
   }
 
-  const pad = { top: 18, right: showFxOverlay ? 58 : 20, bottom: 32, left: 74 };
-  const plotW = width - pad.left - pad.right;
-  const plotH = height - pad.top - pad.bottom;
+  const scales = computeChartScales(series, isUsd, width, height, showFxOverlay);
+  drawAxesAndGrid(ctx, series, scales, curCode, width, showFxOverlay);
+  drawSeriesLines(ctx, scales, showFxOverlay);
+  drawHoverCrosshair(ctx, scales, hoverIdx, showFxOverlay);
 
-  const portVals = series.map((d) => (isUsd ? d.portfolio_usd : d.portfolio_ils));
-  const invVals = series.map((d) => (isUsd ? d.invested_usd : d.invested_ils));
-  const fxVals = series.map((d) => d.usd_ils_rate);
-
-  let minVal = Math.min(...portVals, ...invVals);
-  let maxVal = Math.max(...portVals, ...invVals);
-  if (minVal > 0 && minVal < maxVal * 0.25) minVal = 0;
-  const span = Math.max(maxVal - minVal, 100);
-  maxVal += span * 0.06;
-  if (minVal > 0) minVal = Math.max(0, minVal - span * 0.05);
-
-  let minFx = Math.min(...fxVals);
-  let maxFx = Math.max(...fxVals);
-  const fxSpan = Math.max(maxFx - minFx, 0.15);
-  minFx -= fxSpan * 0.12;
-  maxFx += fxSpan * 0.12;
-
-  const xOf = (i) => pad.left + (i / (series.length - 1)) * plotW;
-  const yOf = (v) => pad.top + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
-  const yOfFx = (f) => pad.top + plotH - ((f - minFx) / (maxFx - minFx)) * plotH;
-
-  ctx.font = "11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-  ctx.textBaseline = "middle";
-  for (let t = 0; t <= 5; t++) {
-    const val = minVal + ((maxVal - minVal) * t) / 5;
-    const y = yOf(val);
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(pad.left, y);
-    ctx.lineTo(width - pad.right, y);
-    ctx.stroke();
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#64748b";
-    const label = Math.abs(val) >= 1000 ? `${isUsd ? "$" : "₪"}${(val / 1000).toFixed(0)}k` : fmtMoney(val, curCode);
-    ctx.fillText(label, pad.left - 8, y);
-
-    if (showFxOverlay) {
-      const fxTick = minFx + ((maxFx - minFx) * t) / 5;
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#b45309";
-      ctx.fillText(`₪${fxTick.toFixed(2)}`, width - pad.right + 8, y);
-    }
-  }
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  const xTicks = Math.min(7, series.length - 1);
-  for (let k = 0; k <= xTicks; k++) {
-    const idx = Math.round((k / xTicks) * (series.length - 1));
-    ctx.fillStyle = "#64748b";
-    ctx.fillText(series[idx].date_display, xOf(idx), pad.top + plotH + 9);
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(xOf(0), yOf(minVal));
-  portVals.forEach((v, i) => ctx.lineTo(xOf(i), yOf(v)));
-  ctx.lineTo(xOf(series.length - 1), yOf(minVal));
-  ctx.closePath();
-  ctx.fillStyle = "rgba(29, 78, 216, 0.08)";
-  ctx.fill();
-
-  if (showFxOverlay) {
-    strokeSeries(ctx, fxVals, xOf, yOfFx, "rgba(217, 119, 6, 0.72)", 1.6);
-  }
-  strokeSeries(ctx, invVals, xOf, yOf, "#64748b", 1.8, [5, 4]);
-  strokeSeries(ctx, portVals, xOf, yOf, "#1d4ed8", 2.3);
-
-  if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < series.length) {
-    const hx = xOf(hoverIdx);
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(hx, pad.top);
-    ctx.lineTo(hx, pad.top + plotH);
-    ctx.stroke();
-
-    const dots = [
-      [yOf(invVals[hoverIdx]), "#64748b", 4],
-      [yOf(portVals[hoverIdx]), "#1d4ed8", 4.5],
-    ];
-    if (showFxOverlay) dots.push([yOfFx(fxVals[hoverIdx]), "#d97706", 3.8]);
-
-    for (const [yv, col, r] of dots) {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(hx, yv, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  chartGeometry = { pad, plotW, width, series, curCode, dashboard, currency, showFxOverlay };
+  chartGeometry = { pad: scales.pad, plotW: scales.plotW, width, series, curCode, dashboard, currency, showFxOverlay };
 }
 
 export function bindChartHover() {
