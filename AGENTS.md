@@ -6,8 +6,7 @@ Personal Israeli brokerage (IBI SPARK) tracker: FastAPI + SQLite (`app/`) and va
 
 - Install/sync: `uv sync`
 - Run dev server (`http://127.0.0.1:8000`): `uv run run.py` (`reload=False`; restart after Python edits)
-- Run deterministic tests: `uv run pytest -v --ignore=tests/test_tracker.py`
-- Run full suite (requires gitignored `data/*.xlsx`): `uv run pytest -v`
+- Run tests: `uv run pytest -v`
 - Run lint, typecheck & hooks: `uv run pre-commit run --all-files`
 - Shell note (Windows): default shell is PowerShell—chain commands with `;`, not `&&`.
 
@@ -44,10 +43,9 @@ Personal Israeli brokerage (IBI SPARK) tracker: FastAPI + SQLite (`app/`) and va
 - **Docs & comments:** Write short, direct sentences using concrete facts (inputs, units, side effects) instead of vague high-level summaries, trailing `-ing` filler, or hype words ("crucial", "seamless", "robust"). Use periods, commas, or parentheses instead of em dashes or semicolons.
 - **Ask First:** Before altering SQLite columns in `app/db.py` (no migration runner exists) or changing whether P&L metrics are gross vs. net of commissions.
 - **Never:** Commit `data/*.xlsx` or `data/*.db`, use `--no-verify`, suppress `ruff`/`ty` checks to silence errors, or run `sync_workspace_excel_files` against folders holding unrelated files (it deletes unrecognized files).
-- **When Blocked:** If `tests/test_tracker.py` fails only on hardcoded snapshot numbers after the user updated `data/*.xlsx`, report it rather than editing personal snapshot assertions without asking.
 
 ## Done Criteria
 
 - `uv run pre-commit run --all-files` passes with 0 modifications (`ruff`, `ty`, hooks).
-- `uv run pytest -v --ignore=tests/test_tracker.py` passes (and `tests/test_tracker.py` reconciles the `profit_attribution` waterfall).
+- `uv run pytest -v` passes.
 - UI changes are verified in a live browser session or API tests.

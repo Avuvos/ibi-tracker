@@ -4,7 +4,7 @@ from pathlib import Path
 
 import requests
 from fastapi.testclient import TestClient
-from tests.support import TX_COLUMNS, excel_bytes, tx_row
+from tests.support import PF_COLUMNS, TX_COLUMNS, UM_COLUMNS, excel_bytes, tx_row
 
 from app.main import create_app
 
@@ -201,3 +201,104 @@ def test_boi_sync_failure_keeps_the_current_mode(tmp_path: Path, monkeypatch) ->
     assert synced.status_code == 200
     assert dashboard["settings"]["fx_spread_mode"] == "boi"
     assert dashboard["fx_source"] == "boi"
+
+
+def test_multi_year_mtm_waterfall_and_idempotent_tax_settlement(tmp_path: Path, monkeypatch) -> None:
+    """Verify MTM profit waterfall reconciles across all scopes and updated yearly exports settle accrued tax."""
+    client, _data = _app(tmp_path, monkeypatch)
+    tx_2025 = excel_bytes(
+        [
+            tx_row(**{"תאריך": "02/01/2025", "תמורה בשקלים": 4000, "יתרה שקלית": 4000}),
+            tx_row(**{"תאריך": "03/01/2025", "סוג פעולה": "קניה שח", "שם נייר": "B USD/ILS", "מס' נייר / סימבול": 99028, "כמות": 500, "תמורה בשקלים": -2000, "יתרה שקלית": 2000}),
+            tx_row(
+                **{"תאריך": "04/01/2025", "סוג פעולה": "קניה חול מטח", "שם נייר": "Apple", "מס' נייר / סימבול": "AAPL", "כמות": 4, "שער ביצוע": 100, "מטבע": "$", 'תמורה במט"ח': -405, "עמלת פעולה": 5}
+            ),
+            tx_row(**{"תאריך": "05/01/2025", "סוג פעולה": "שונות מזומן בשח", "שם נייר": "מבצע חבר מביא חבר", "תמורה בשקלים": 300, "יתרה שקלית": 2300}),
+        ],
+        TX_COLUMNS,
+        newest_first=True,
+    )
+    tx_2026_rows = [
+        tx_row(**{"תאריך": "10/01/2026", "סוג פעולה": "מכירה חול מטח", "שם נייר": "Apple", "מס' נייר / סימבול": "AAPL", "כמות": 4, "שער ביצוע": 150, "מטבע": "$", 'תמורה במט"ח': 595, "עמלת פעולה": 5}),
+        tx_row(**{"תאריך": "11/01/2026", "סוג פעולה": "הפקדה", "שם נייר": "מס לשלם", "מס' נייר / סימבול": 9992983, "כמות": 100}),
+    ]
+    tx_2026 = excel_bytes(tx_2026_rows, TX_COLUMNS, newest_first=True)
+    um_2026 = excel_bytes(
+        [
+            {
+                "תאריך": "10/01/2026",
+                "סוג פעולה": "מכירה חול מטח",
+                "שם נייר": "Apple",
+                "סימבול": "AAPL",
+                "כמות": 4,
+                "שער מחיר": 150,
+                "עמלה פעולה": 5,
+                "עמלות נלוות": 0,
+                'תמורה במט"ח': 595,
+                "יתרה במטבע": 690.0,
+            }
+        ],
+        UM_COLUMNS,
+        newest_first=True,
+    )
+    pf_2025 = excel_bytes(
+        [
+            {"תאריך": "02/01/2025", "ערך החשבון": 4000, "נומינלית": 0.0, "הפקדה/משיכה": 4000},
+            {"תאריך": "31/12/2025", "ערך החשבון": 4500, "נומינלית": 12.5, "הפקדה/משיכה": 0},
+        ],
+        PF_COLUMNS,
+    )
+    pf_2026 = excel_bytes(
+        [
+            {"תאריך": "31/12/2025", "ערך החשבון": 4500, "נומינלית": 0.0, "הפקדה/משיכה": 0},
+            {"תאריך": "10/01/2026", "ערך החשבון": 5200, "נומינלית": 15.56, "הפקדה/משיכה": 0},
+        ],
+        PF_COLUMNS,
+    )
+
+    with client:
+        upload_resp = client.post(
+            "/api/upload",
+            files=[
+                ("files", ("t25.xlsx", tx_2025, MIME)),
+                ("files", ("t26.xlsx", tx_2026, MIME)),
+                ("files", ("u26.xlsx", um_2026, MIME)),
+                ("files", ("p25.xlsx", pf_2025, MIME)),
+                ("files", ("p26.xlsx", pf_2026, MIME)),
+            ],
+        )
+        assert upload_resp.status_code == 200
+        assert upload_resp.json()["failed"] == []
+
+        for yr_param in ("", "?year=2025", "?year=2026"):
+            d = client.get(f"/api/dashboard{yr_param}").json()
+            pa = d["profit_attribution"]
+            waterfall = round(
+                pa["realized_gains"]["ils"]
+                + pa["unrealized_gains"]["ils"]
+                + pa["dividends_gross"]["ils"]
+                + pa["account_credits"]["ils"]
+                + pa["fx_currency_impact"]["ils"]
+                + pa["broker_and_tax_drag"]["ils"],
+                2,
+            )
+            assert abs(waterfall - d["performance"]["profit_ils"]) <= 0.02
+
+        d_all = client.get("/api/dashboard").json()
+        assert d_all["positions"]["usd_cash"] == 690.0
+        assert d_all["positions"]["usd_cash_source"] == "usd_movements"
+        assert d_all["profit_attribution"]["account_credits"]["promo_bonus_ils"] == 300.0
+        assert d_all["closed_deals"]["summary"]["deal_count"] == 1
+        assert "daily_return_usd_pct" in d_all["timeline"][-1] and "transfer_usd" in d_all["timeline"][-1]
+        assert d_all["broker_drag"]["capital_gains_tax"]["pending_unpaid_ils"] == 100.0
+
+        settled_row = tx_row(
+            **{"תאריך": "31/01/2026", "סוג פעולה": "קניה שח", "שם נייר": "מס ששולם", "מס' נייר / סימבול": 9993983, "כמות": 100, "שער ביצוע": 100, "תמורה בשקלים": -100, "יתרה שקלית": 2200}
+        )
+        tx_2026_updated = excel_bytes([*tx_2026_rows, settled_row], TX_COLUMNS, newest_first=True)
+        reupload = client.post("/api/upload", files=[("files", ("transactions_2026.xlsx", tx_2026_updated, MIME))])
+        assert reupload.status_code == 200
+        cgt = client.get("/api/dashboard").json()["broker_drag"]["capital_gains_tax"]
+        assert cgt["settled_net_ils"] == 100.0
+        assert cgt["pending_unpaid_ils"] == 0.0
+        assert cgt["combined_ils"] == 100.0
