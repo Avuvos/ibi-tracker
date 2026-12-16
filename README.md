@@ -2,6 +2,22 @@
 
 Local personal-finance dashboard (FastAPI + SQLite + vanilla ES modules) for analyzing an Israeli **IBI** brokerage account in **₪ ILS** and **$ USD**.
 
+## Preview
+
+The screenshots below use synthetic demo data.
+
+**Overview and Performance Timeline.** Displays net bank deposits, mark-to-market portfolio value, Time-Weighted Return (`נומינלית מצטברת`), total broker and tax drag, and the daily `USD/ILS` exchange-rate overlay
+
+![Dashboard overview and performance timeline](docs/screenshots/dashboard-overview.png)
+
+**Profit Attribution and Broker Drag.** Decomposes net profit into realized gains, open-position gains, dividends, promo bonuses, `USD/ILS` currency impact, commissions, FX conversion spreads, custody fees, and taxes.
+
+![Profit attribution and broker drag](docs/screenshots/profit-and-drag.png)
+
+**Holdings, Closed Deals, and Transactions Ledger.** Reconstructs open share counts, cost basis, closed buy-and-sell deals, and a filterable ledger from yearly `transactions_YYYY.xlsx` exports.
+
+![Holdings, closed deals, and transactions ledger](docs/screenshots/holdings-and-deals.png)
+
 ## Features
 
 - **Net Bank Transfers:** Exact bank deposits minus withdrawals (`₪` bank transfers + `$` external wires).
@@ -13,9 +29,9 @@ Local personal-finance dashboard (FastAPI + SQLite + vanilla ES modules) for ana
 
 ## Data files (`data/`)
 
-**`data/` is app-managed storage** (alongside `data/ibi_tracker.db`). You can upload SPARK exports with any filename; the app normalizes them to `transactions_YYYY.xlsx`, `portfolio_YYYY.xlsx`, and `usd_movements_YYYY.xlsx`, removes duplicate drops, and **deletes invalid files** (wrong schema, empty workbook, Excel lock files, and similar). Do not keep personal notes or unrelated files in `data/`—they will be removed on re-scan.
+`data/` **is app-managed storage** (alongside `data/ibi_tracker.db`). You can upload SPARK exports with any filename; the app normalizes them to `transactions_YYYY.xlsx`, `portfolio_YYYY.xlsx`, and `usd_movements_YYYY.xlsx`, removes duplicate drops, and **deletes invalid files** (wrong schema, empty workbook, Excel lock files, and similar). Do not keep personal notes or unrelated files in `data/`—they will be removed on re-scan.
 
-Yearly **`.xlsx`** exports from IBI SPARK. **Read this section before you export anything.**
+Yearly `.xlsx` exports from IBI SPARK. **Read this section before you export anything.**
 
 **What to get (per calendar year):**
 
