@@ -6,17 +6,17 @@ Local personal-finance dashboard (FastAPI + SQLite + vanilla ES modules) for ana
 
 The screenshots below use synthetic demo data.
 
-**Overview and Performance Timeline.** Displays net bank deposits, mark-to-market portfolio value, Time-Weighted Return (`נומינלית מצטברת`), total broker and tax drag, and the daily `USD/ILS` exchange-rate overlay
+**Overview and Performance Timeline.** Displays net bank deposits, mark-to-market portfolio value, Time-Weighted Return (`נומינלית מצטברת`), total broker and tax drag, and the daily `USD/ILS` exchange-rate overlay.
 
-![Dashboard overview and performance timeline](docs/screenshots/dashboard-overview.png)
+![Dashboard overview and performance timeline](docs/images/app/dashboard-overview.png)
 
 **Profit Attribution and Broker Drag.** Decomposes net profit into realized gains, open-position gains, dividends, promo bonuses, `USD/ILS` currency impact, commissions, FX conversion spreads, custody fees, and taxes.
 
-![Profit attribution and broker drag](docs/screenshots/profit-and-drag.png)
+![Profit attribution and broker drag](docs/images/app/profit-and-drag.png)
 
 **Holdings, Closed Deals, and Transactions Ledger.** Reconstructs open share counts, cost basis, closed buy-and-sell deals, and a filterable ledger from yearly `transactions_YYYY.xlsx` exports.
 
-![Holdings, closed deals, and transactions ledger](docs/screenshots/holdings-and-deals.png)
+![Holdings, closed deals, and transactions ledger](docs/images/app/holdings-and-deals.png)
 
 ## Features
 
@@ -49,9 +49,9 @@ Yearly `.xlsx` exports from IBI SPARK. **Read this section before you export any
 | `usd_movements_YYYY.xlsx` | **החשבון שלי → תנועות** | Tab **דוח תנועות מט"ח** (next to **תנועות**) |
 | `portfolio_YYYY.xlsx` | **החשבון שלי → תשואות** | Tab **תשואות** (not **גרף תשואות**), **תקופה: יומית**, pick **שנה** |
 
-![תנועות and דוח תנועות מט"ח](docs/ibi-exports/spark-transactions-and-usd-movements.png)
+![תנועות and דוח תנועות מט"ח](docs/images/ibi-exports/spark-transactions-and-usd-movements.png)
 
-![תשואות יומית](docs/ibi-exports/spark-portfolio-returns.png)
+![תשואות יומית](docs/images/ibi-exports/spark-portfolio-returns.png)
 
 **Load into the app:** upload in the UI (per-file summary: type, year, saved name, and any errors), or copy exports into `data/` and click **Re-scan data/**. Re-uploading the same year updates that date range only (`data/*.xlsx` is gitignored).
 
@@ -76,3 +76,7 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and upload the exports from 
 uv run pytest -v
 uv run pre-commit run --all-files
 ```
+
+## License
+
+[MIT](LICENSE). Calculations are for personal portfolio tracking only and do not constitute financial or tax advice.
