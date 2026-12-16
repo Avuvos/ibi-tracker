@@ -1,5 +1,8 @@
 # IBI Brokerage Tracker
 
+[![Tests](https://github.com/Avuvos/ibi-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/Avuvos/ibi-tracker/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Local personal-finance dashboard (FastAPI + SQLite + vanilla ES modules) for analyzing an Israeli **IBI** brokerage account in **₪ ILS** and **$ USD**.
 
 ## Preview
@@ -57,8 +60,6 @@ Yearly `.xlsx` exports from IBI SPARK. **Read this section before you export any
 
 **Wrong export?** The app matches Hebrew headers: transactions = 13 columns (incl. `יתרה שקלית`), USD report = 10 columns (incl. `יתרה במטבע`), portfolio = `תאריך`, `ערך החשבון`, `נומינלית`, `הפקדה/משיכה`. USD/ILS rates come from the Bank of Israel automatically (no file).
 
-More detail: [IBI SPARK overview](https://www.ibi.co.il/solutions/trading/trading-platforms/spark/), [PDF guide](https://www.ibi.co.il/wp-content/uploads/2021/05/%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%9C%D7%A1%D7%A4%D7%90%D7%A8%D7%A7.pdf).
-
 ## Quick Start
 
 Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
@@ -76,6 +77,12 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and upload the exports from 
 uv run pytest -v
 uv run pre-commit run --all-files
 ```
+
+## Privacy & Disclaimer
+
+- **Local-only by design:** Binds to `127.0.0.1` without authentication. Do not expose this server on a LAN or public internet.
+- **Data handling:** Uploaded `.xlsx` files and `ibi_tracker.db` stay local under `data/`. The only outbound network request fetches daily `USD/ILS` reference rates from the Bank of Israel (`app/fx.py`).
+- **Unofficial tool:** Not affiliated with IBI Investment House or Ordernet. Trademarks belong to their respective owners.
 
 ## License
 
