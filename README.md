@@ -71,6 +71,8 @@ uv run run.py
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and upload the exports from the section above.
 
+**Optional auto-sync from SPARK:** copy `.env.example` to `.env`, fill in `SPARK_USERNAME` and `SPARK_PASSWORD`, restart the server, and click **Sync from SPARK** (uses headless Chromium on first run to log into Auth0, then fetches missing past years and the current year). Manual `.xlsx` upload always remains available.
+
 ## Tests and lint
 
 ```
@@ -81,7 +83,7 @@ uv run pre-commit run --all-files
 ## Privacy & Disclaimer
 
 - **Local-only by design:** Binds to `127.0.0.1` without authentication. Do not expose this server on a LAN or public internet.
-- **Data handling:** Uploaded `.xlsx` files and `ibi_tracker.db` stay local under `data/`. The only outbound network request fetches daily `USD/ILS` reference rates from the Bank of Israel (`app/fx.py`).
+- **Data handling:** Uploaded `.xlsx` files and `ibi_tracker.db` stay local under `data/`. Outbound network requests are limited to daily `USD/ILS` reference rates from the Bank of Israel (`app/fx.py`) and, if you click **Sync from SPARK** with `.env` credentials, read-only sync against `auth.ibi.co.il` and `sparkibi.ordernet.co.il`.
 - **Unofficial tool:** Not affiliated with IBI Investment House or Ordernet. Trademarks belong to their respective owners.
 
 ## License

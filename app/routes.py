@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+import requests
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -13,6 +14,7 @@ from app.enums import FxSource, FxSpreadMode
 from app.fx import ensure_fx_rates
 from app.imports import import_excel_bytes, sync_workspace_excel_files
 from app.ledger import TransactionFilter, count_hidden_memos, query_transactions
+from app.spark_sync import SparkError, sync_spark_to_workspace
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_FX_MANUAL_AGOROT = 50
@@ -94,6 +96,18 @@ def resync_workspace(request: Request) -> dict[str, Any]:
     with get_conn(_db_path(request)) as conn:
         scan = sync_workspace_excel_files(conn, _data_dir(request))
         return {"status": "ok", "synced": scan["imported"], "failed": scan["failed"], "fx_sync": ensure_fx_rates(conn)}
+
+
+@router.post("/api/spark/sync")
+def sync_spark_endpoint(request: Request, year: int | None = Query(default=None)) -> dict[str, Any]:
+    """Fetch missing/current years from IBI SPARK, write canonical .xlsx files, and re-import."""
+    try:
+        with get_conn(_db_path(request)) as conn:
+            return sync_spark_to_workspace(conn, _data_dir(request), year=year)
+    except SparkError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"SPARK API request failed: {exc}") from exc
 
 
 @router.post("/api/sync-boi")

@@ -29,6 +29,7 @@ data/*.xls
 # Environment & IDE files
 .env
 .env.*
+!.env.example
 .vscode/
 .idea/
 .DS_Store

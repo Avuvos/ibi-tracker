@@ -60,7 +60,7 @@ def export_year(df: pd.DataFrame, file_kind: IbiExportKind) -> tuple[int, str, s
     """Infer calendar year and date span; reject multi-year tx/usd exports."""
     parsed_dates = [parse_ibi_date(v) for v in df["תאריך"]]
     years = pd.Series([p[2] for p in parsed_dates])
-    year = int(years.mode().iloc[0])
+    year = max(p[2] for p in parsed_dates) if file_kind is IbiExportKind.PORTFOLIO else int(years.mode().iloc[0])
     min_date = min(p[0] for p in parsed_dates)
     max_date = max(p[0] for p in parsed_dates)
     if file_kind is not IbiExportKind.PORTFOLIO and len(set(years)) > 1:

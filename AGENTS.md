@@ -15,6 +15,7 @@ Personal Israeli brokerage (IBI SPARK) tracker: FastAPI + SQLite (`app/`) and va
 - `app/enums.py` — shared `StrEnum`s (`TransactionCategory`, `TransactionSubCategory`, `Currency`, `Market`, `DealStatus`, `ValuationMode`, `FxSpreadMode`, `FxSource`).
 - `app/db.py`, `app/routes.py`, `app/main.py` — SQLite schema/settings (`data/ibi_tracker.db`) and FastAPI routes.
 - `app/imports/` — IBI SPARK `.xlsx` parsing, canonical `data/*_YYYY.xlsx` management, SQLite upserts (`import_excel_bytes`, `sync_workspace_excel_files`).
+- `app/spark_sync/` — optional read-only IBI SPARK auto-sync via Auth0/Playwright (`SparkSession`, `sync_spark_to_workspace`).
 - `app/ledger/` — IBI field parsers (`TradeRow`), Hebrew `סוג פעולה` classifier, `LedgerReplayState` holdings/cash replay, `compute_closed_deals`, and filtered ledger queries (`TransactionFilter`).
 - `app/fx.py` — Incremental Bank of Israel (`RER_USD_ILS`) cache + local IBI failover.
 - `app/analytics/` — Transfer valuation and timelines (`timeline.py`), broker/tax drag (`drag.py`), additive Profit Attribution waterfall (`profit.py`), and `compute_dashboard` (`dashboard.py`).

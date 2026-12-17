@@ -101,6 +101,27 @@ function initEvents() {
     await refreshAll();
   });
 
+  $("syncSparkBtn").addEventListener("click", async () => {
+    const btn = $("syncSparkBtn");
+    btn.disabled = true;
+    showToast("Syncing from IBI SPARK (may take ~15s on first run)…");
+    try {
+      const resp = await fetch("/api/spark/sync", { method: "POST" });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) return showToast(body.detail || "SPARK sync failed.", true);
+      const yrs = body.years_synced?.length ? body.years_synced.join(", ") : "none";
+      const skipped = body.years_skipped?.length ? `; skipped existing: ${body.years_skipped.join(", ")}` : "";
+      const summary = formatImportSummary({ imported: body.synced, failed: body.failed });
+      const msg = `Synced SPARK (${yrs}${skipped})`;
+      showToast(summary ? `${msg}\n${summary}` : msg, Boolean(body.failed?.length));
+      await refreshAll();
+    } catch (err) {
+      showToast(`SPARK sync failed: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $("fxModeSelect").addEventListener("change", async (e) => {
     const mode = e.target.value;
     $("fxManualWrap").classList.toggle("hidden", mode !== "manual");
