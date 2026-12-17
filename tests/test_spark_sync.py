@@ -38,9 +38,26 @@ def test_export_year_portfolio_picks_latest_year_on_tie() -> None:
 
 def test_decode_and_row_mappers_and_non_list_rejection() -> None:
     maps = {
-        "Tx": {"a": "z1", "b": "ANS_VL_DAT", "c": "ANS_OP_NAME_LONG", "d": "ANS_BNO_NAME", "e": "BnoOrSymbol", "f": "ANS_NV", "g": "m2", "h": "k2", "i": "ANS_COM", "j": "ANS_FRGN_COM", "k": "ANS_VAL_FRGN", "l": "ANS_VAL_NIS", "m": "ANS_ITRA", "n": "ANS_TAX_PROF"},
+        "Tx": {
+            "a": "z1",
+            "b": "ANS_VL_DAT",
+            "c": "ANS_OP_NAME_LONG",
+            "d": "ANS_BNO_NAME",
+            "e": "BnoOrSymbol",
+            "f": "ANS_NV",
+            "g": "m2",
+            "h": "k2",
+            "i": "ANS_COM",
+            "j": "ANS_FRGN_COM",
+            "k": "ANS_VAL_FRGN",
+            "l": "ANS_VAL_NIS",
+            "m": "ANS_ITRA",
+            "n": "ANS_TAX_PROF",
+        },
     }
-    raw = [{"_t": "Tx", "a": 1, "b": "2025-01-02T00:00:00", "c": "הפקדה/משיכה", "d": "מזומן", "e": "900", "f": 0, "g": "-", "h": "₪", "i": 0, "j": 0, "k": 0, "l": 10000, "m": 10000, "n": 0}]
+    raw = [
+        {"_t": "Tx", "a": 1, "b": "2025-01-02T00:00:00", "c": "הפקדה/משיכה", "d": "מזומן", "e": "900", "f": 0, "g": "-", "h": "₪", "i": 0, "j": 0, "k": 0, "l": 10000, "m": 10000, "n": 0},
+    ]
     decoded = decode_payload(raw, maps)
     assert isinstance(decoded, list)
 
@@ -50,7 +67,23 @@ def test_decode_and_row_mappers_and_non_list_rejection() -> None:
     assert tx[0]["תמורה בשקלים"] == 10000.0
     assert tx[0]["מטבע"] == "₪ "
 
-    um = usd_movements_rows([{"Numerator": 1, "ANS_VL_DAT": "2025-01-03T00:00:00", "ANS_OP_NAME": "העברה", "ANS_BNO_NAME": "דולר", "ANS_SYMBOL_BN": "", "ANS_NV": 100, "ANS_PRC": 1.0, "ANS_LNK_FACTOR": 0, "ANS_FRGN_COM": 0, "ANS_MTCH_VAL": 100, "ANS_ITRA": 100}])
+    um = usd_movements_rows(
+        [
+            {
+                "Numerator": 1,
+                "ANS_VL_DAT": "2025-01-03T00:00:00",
+                "ANS_OP_NAME": "העברה",
+                "ANS_BNO_NAME": "דולר",
+                "ANS_SYMBOL_BN": "",
+                "ANS_NV": 100,
+                "ANS_PRC": 1.0,
+                "ANS_LNK_FACTOR": 0,
+                "ANS_FRGN_COM": 0,
+                "ANS_MTCH_VAL": 100,
+                "ANS_ITRA": 100,
+            }
+        ]
+    )
     assert um[0]["סימבול"] is None
     assert um[0]['תמורה במט"ח'] == 100.0
 
@@ -85,7 +118,24 @@ def test_sync_skips_complete_past_years_and_refreshes_incomplete(tmp_path: Path,
         if path == "Account/GetNewAccountTransactions":
             yr = int(str(params["startDate"])[:4])
             fetched_years.append(yr)
-            return [{"z1": 1, "ANS_VL_DAT": f"{yr}-01-02T00:00:00", "ANS_OP_NAME_LONG": "העברה מזומן בשח", "ANS_BNO_NAME": "מזומן", "BnoOrSymbol": "900", "ANS_NV": 0, "m2": "-", "k2": "₪", "ANS_COM": 0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": 5000, "ANS_ITRA": 5000, "ANS_TAX_PROF": 0}]
+            return [
+                {
+                    "z1": 1,
+                    "ANS_VL_DAT": f"{yr}-01-02T00:00:00",
+                    "ANS_OP_NAME_LONG": "העברה מזומן בשח",
+                    "ANS_BNO_NAME": "מזומן",
+                    "BnoOrSymbol": "900",
+                    "ANS_NV": 0,
+                    "m2": "-",
+                    "k2": "₪",
+                    "ANS_COM": 0,
+                    "ANS_FRGN_COM": 0,
+                    "ANS_VAL_FRGN": 0,
+                    "ANS_VAL_NIS": 5000,
+                    "ANS_ITRA": 5000,
+                    "ANS_TAX_PROF": 0,
+                }
+            ]
         if path == "Account/GetAccountDailyYields":
             yr = int(params["year"])
             return [{"Date": f"{yr}-01-02T00:00:00", "Value": 5000, "NominalYield": 0.0, "Deposite": 5000}]
@@ -124,7 +174,24 @@ def test_interrupted_backfill_leaves_disk_clean_and_recovers(tmp_path: Path, mon
                 raise requests.Timeout("simulated network drop")
             if yr < cur - 1:
                 return []
-            return [{"z1": 1, "ANS_VL_DAT": f"{yr}-01-05T00:00:00", "ANS_OP_NAME_LONG": "העברה מזומן בשח", "ANS_BNO_NAME": "מזומן", "BnoOrSymbol": "900", "ANS_NV": 0, "m2": "-", "k2": "₪", "ANS_COM": 0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": 1000, "ANS_ITRA": 1000, "ANS_TAX_PROF": 0}]
+            return [
+                {
+                    "z1": 1,
+                    "ANS_VL_DAT": f"{yr}-01-05T00:00:00",
+                    "ANS_OP_NAME_LONG": "העברה מזומן בשח",
+                    "ANS_BNO_NAME": "מזומן",
+                    "BnoOrSymbol": "900",
+                    "ANS_NV": 0,
+                    "m2": "-",
+                    "k2": "₪",
+                    "ANS_COM": 0,
+                    "ANS_FRGN_COM": 0,
+                    "ANS_VAL_FRGN": 0,
+                    "ANS_VAL_NIS": 1000,
+                    "ANS_ITRA": 1000,
+                    "ANS_TAX_PROF": 0,
+                }
+            ]
         if path == "Account/GetAccountDailyYields":
             yr = int(params["year"])
             return [] if yr < cur - 1 else [{"Date": f"{yr}-01-05T00:00:00", "Value": 1000, "NominalYield": 0.0, "Deposite": 1000}]
@@ -157,16 +224,133 @@ def test_spark_financial_parity_and_idempotent_resync(tmp_path: Path, monkeypatc
     cur = date.today().year
     # Covers deposit, single-leg FX (99028), US buy+sell with commissions, TASE agorot buy, tax memo + cash tax.
     ils_rows = [
-        {"z1": 1, "ANS_VL_DAT": f"{cur}-01-02T00:00:00", "ANS_OP_NAME_LONG": "העברה מזומן בשח", "ANS_BNO_NAME": "מזומן", "BnoOrSymbol": "900", "ANS_NV": 0, "m2": "-", "k2": "₪", "ANS_COM": 0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": 20000, "ANS_ITRA": 20000, "ANS_TAX_PROF": 0},
-        {"z1": 2, "ANS_VL_DAT": f"{cur}-01-03T00:00:00", "ANS_OP_NAME_LONG": "קניה שח", "ANS_BNO_NAME": "B USD/ILS", "BnoOrSymbol": "99028", "ANS_NV": 1000, "m2": "360", "k2": "₪", "ANS_COM": 0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": -3600, "ANS_ITRA": 16400, "ANS_TAX_PROF": 0},
-        {"z1": 3, "ANS_VL_DAT": f"{cur}-01-04T00:00:00", "ANS_OP_NAME_LONG": "קניה חול מטח", "ANS_BNO_NAME": "Apple", "BnoOrSymbol": "AAPL", "ANS_NV": 5, "m2": "100", "k2": "$", "ANS_COM": 7.5, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": -507.5, "ANS_VAL_NIS": 0, "ANS_ITRA": 16400, "ANS_TAX_PROF": 0},
-        {"z1": 4, "ANS_VL_DAT": f"{cur}-01-05T00:00:00", "ANS_OP_NAME_LONG": "מכירה חול מטח", "ANS_BNO_NAME": "Apple", "BnoOrSymbol": "AAPL", "ANS_NV": 5, "m2": "120", "k2": "$", "ANS_COM": 7.5, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 592.5, "ANS_VAL_NIS": 0, "ANS_ITRA": 16400, "ANS_TAX_PROF": 0},
-        {"z1": 5, "ANS_VL_DAT": f"{cur}-01-06T00:00:00", "ANS_OP_NAME_LONG": "קניה רצף", "ANS_BNO_NAME": "טבע", "BnoOrSymbol": "629014", "ANS_NV": 10, "m2": "5000", "k2": "₪", "ANS_COM": 5.0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": -505, "ANS_ITRA": 15895, "ANS_TAX_PROF": 0},
-        {"z1": 6, "ANS_VL_DAT": f"{cur}-01-07T00:00:00", "ANS_OP_NAME_LONG": "הפקדה", "ANS_BNO_NAME": "מס לשלם", "BnoOrSymbol": "9992983", "ANS_NV": 80, "m2": "-", "k2": "₪", "ANS_COM": 0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": 0, "ANS_ITRA": 15895, "ANS_TAX_PROF": 0},
-        {"z1": 7, "ANS_VL_DAT": f"{cur}-01-08T00:00:00", "ANS_OP_NAME_LONG": "קניה שח", "ANS_BNO_NAME": "מס ששולם", "BnoOrSymbol": "9993983", "ANS_NV": 80, "m2": "-", "k2": "₪", "ANS_COM": 0, "ANS_FRGN_COM": 0, "ANS_VAL_FRGN": 0, "ANS_VAL_NIS": -80, "ANS_ITRA": 15815, "ANS_TAX_PROF": 0},
+        {
+            "z1": 1,
+            "ANS_VL_DAT": f"{cur}-01-02T00:00:00",
+            "ANS_OP_NAME_LONG": "העברה מזומן בשח",
+            "ANS_BNO_NAME": "מזומן",
+            "BnoOrSymbol": "900",
+            "ANS_NV": 0,
+            "m2": "-",
+            "k2": "₪",
+            "ANS_COM": 0,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": 0,
+            "ANS_VAL_NIS": 20000,
+            "ANS_ITRA": 20000,
+            "ANS_TAX_PROF": 0,
+        },
+        {
+            "z1": 2,
+            "ANS_VL_DAT": f"{cur}-01-03T00:00:00",
+            "ANS_OP_NAME_LONG": "קניה שח",
+            "ANS_BNO_NAME": "B USD/ILS",
+            "BnoOrSymbol": "99028",
+            "ANS_NV": 1000,
+            "m2": "360",
+            "k2": "₪",
+            "ANS_COM": 0,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": 0,
+            "ANS_VAL_NIS": -3600,
+            "ANS_ITRA": 16400,
+            "ANS_TAX_PROF": 0,
+        },
+        {
+            "z1": 3,
+            "ANS_VL_DAT": f"{cur}-01-04T00:00:00",
+            "ANS_OP_NAME_LONG": "קניה חול מטח",
+            "ANS_BNO_NAME": "Apple",
+            "BnoOrSymbol": "AAPL",
+            "ANS_NV": 5,
+            "m2": "100",
+            "k2": "$",
+            "ANS_COM": 7.5,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": -507.5,
+            "ANS_VAL_NIS": 0,
+            "ANS_ITRA": 16400,
+            "ANS_TAX_PROF": 0,
+        },
+        {
+            "z1": 4,
+            "ANS_VL_DAT": f"{cur}-01-05T00:00:00",
+            "ANS_OP_NAME_LONG": "מכירה חול מטח",
+            "ANS_BNO_NAME": "Apple",
+            "BnoOrSymbol": "AAPL",
+            "ANS_NV": 5,
+            "m2": "120",
+            "k2": "$",
+            "ANS_COM": 7.5,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": 592.5,
+            "ANS_VAL_NIS": 0,
+            "ANS_ITRA": 16400,
+            "ANS_TAX_PROF": 0,
+        },
+        {
+            "z1": 5,
+            "ANS_VL_DAT": f"{cur}-01-06T00:00:00",
+            "ANS_OP_NAME_LONG": "קניה רצף",
+            "ANS_BNO_NAME": "טבע",
+            "BnoOrSymbol": "629014",
+            "ANS_NV": 10,
+            "m2": "5000",
+            "k2": "₪",
+            "ANS_COM": 5.0,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": 0,
+            "ANS_VAL_NIS": -505,
+            "ANS_ITRA": 15895,
+            "ANS_TAX_PROF": 0,
+        },
+        {
+            "z1": 6,
+            "ANS_VL_DAT": f"{cur}-01-07T00:00:00",
+            "ANS_OP_NAME_LONG": "הפקדה",
+            "ANS_BNO_NAME": "מס לשלם",
+            "BnoOrSymbol": "9992983",
+            "ANS_NV": 80,
+            "m2": "-",
+            "k2": "₪",
+            "ANS_COM": 0,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": 0,
+            "ANS_VAL_NIS": 0,
+            "ANS_ITRA": 15895,
+            "ANS_TAX_PROF": 0,
+        },
+        {
+            "z1": 7,
+            "ANS_VL_DAT": f"{cur}-01-08T00:00:00",
+            "ANS_OP_NAME_LONG": "קניה שח",
+            "ANS_BNO_NAME": "מס ששולם",
+            "BnoOrSymbol": "9993983",
+            "ANS_NV": 80,
+            "m2": "-",
+            "k2": "₪",
+            "ANS_COM": 0,
+            "ANS_FRGN_COM": 0,
+            "ANS_VAL_FRGN": 0,
+            "ANS_VAL_NIS": -80,
+            "ANS_ITRA": 15815,
+            "ANS_TAX_PROF": 0,
+        },
     ]
     usd_rows = [
-        {"Numerator": 1, "ANS_VL_DAT": f"{cur}-01-05T00:00:00", "ANS_OP_NAME": "מכירה חול מטח", "ANS_BNO_NAME": "Apple", "ANS_SYMBOL_BN": "AAPL", "ANS_NV": 5, "ANS_PRC": 120.0, "ANS_LNK_FACTOR": 7.5, "ANS_FRGN_COM": 0, "ANS_MTCH_VAL": 592.5, "ANS_ITRA": 1085.0},
+        {
+            "Numerator": 1,
+            "ANS_VL_DAT": f"{cur}-01-05T00:00:00",
+            "ANS_OP_NAME": "מכירה חול מטח",
+            "ANS_BNO_NAME": "Apple",
+            "ANS_SYMBOL_BN": "AAPL",
+            "ANS_NV": 5,
+            "ANS_PRC": 120.0,
+            "ANS_LNK_FACTOR": 7.5,
+            "ANS_FRGN_COM": 0,
+            "ANS_MTCH_VAL": 592.5,
+            "ANS_ITRA": 1085.0,
+        },
     ]
     pf_rows = [
         {"Date": f"{cur}-01-02T00:00:00", "Value": 20000, "NominalYield": 0.0, "Deposite": 20000},

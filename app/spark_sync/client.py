@@ -9,9 +9,12 @@ import sys
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import requests
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Response
 
 SPARK_BASE = "https://sparkibi.ordernet.co.il"
 CACHE_DIR = Path.home() / ".cache" / "ibi-tracker-spark"
@@ -44,7 +47,7 @@ def _launch_and_login(username: str, password: str) -> str:
 
     token: str | None = None
 
-    def catch_auth0(resp: Any) -> None:
+    def catch_auth0(resp: Response) -> None:
         nonlocal token
         if "/api/Auth/AuthenticateAuth0" in resp.url and resp.request.method == "POST":
             with suppress(ValueError, TypeError):
@@ -84,7 +87,7 @@ def login_ibi(username: str, password: str) -> str:
     except Exception as exc:
         if "Executable doesn't exist" in str(exc):
             try:
-                subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)  # noqa: S603
+                subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
             except subprocess.CalledProcessError as install_exc:
                 raise SparkError("Failed to auto-install Chromium. Run: uv run playwright install chromium", status_code=503) from install_exc
             return _launch_and_login(username, password)
@@ -103,10 +106,7 @@ def fetch_type_maps(session: requests.Session) -> dict[str, dict[str, str]]:
         return json.loads(cache.read_text(encoding="utf-8"))
 
     js = session.get(f"{SPARK_BASE}/{ver}", headers={**REQUEST_HEADERS, "Accept": "*/*"}, timeout=90).text
-    maps = {
-        name: dict(re.findall(r'(\w+):"([^"]+)"', body))
-        for name, body in re.findall(r"types\.([A-Za-z0-9_]+)=function\(\)\{this\.__map__=\{(.*?)\}", js)
-    }
+    maps = {name: dict(re.findall(r'(\w+):"([^"]+)"', body)) for name, body in re.findall(r"types\.([A-Za-z0-9_]+)=function\(\)\{this\.__map__=\{(.*?)\}", js)}
     if len(maps) < 50:  # noqa: PLR2004
         raise SparkError(f"Type-map extraction failed ({len(maps)} maps).")
     CACHE_DIR.mkdir(parents=True, exist_ok=True)

@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -19,7 +17,12 @@ from app.ledger.parsers import parse_ibi_date
 from app.spark_sync.client import SparkError, SparkSession
 from app.spark_sync.rows import PF_COLS, TX_COLS, UM_COLS, portfolio_rows, transactions_rows, usd_movements_rows, write_xlsx
 
+if TYPE_CHECKING:
+    import sqlite3
+    from pathlib import Path
+
 MAX_BACKFILL_YEARS = 10
+SATURDAY_WEEKDAY = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +40,7 @@ def _is_complete_past_year(data_dir: Path, year: int) -> bool:
     pf_path = data_dir / f"portfolio_{year}.xlsx"
     if not (tx_path.is_file() and pf_path.is_file()):
         return False
-    end_cutoff = f"{year}-12-30" if date(year, 12, 31).weekday() == 5 else f"{year}-12-31"
+    end_cutoff = f"{year}-12-30" if date(year, 12, 31).weekday() == SATURDAY_WEEKDAY else f"{year}-12-31"
     with suppress(Exception):
         dates = [parse_ibi_date(v)[0] for v in pd.read_excel(pf_path, usecols=["תאריך"])["תאריך"].dropna()]
         return bool(dates) and max(dates) >= end_cutoff
