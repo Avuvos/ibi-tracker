@@ -1,13 +1,13 @@
 """Orchestrate SPARK API fetching, canonical .xlsx export, and SQLite import."""
 
-from __future__ import annotations
-
 import os
 import re
+import sqlite3
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -16,10 +16,6 @@ from app.imports import sync_workspace_excel_files
 from app.ledger.parsers import parse_ibi_date
 from app.spark_sync.client import SparkError, SparkSession
 from app.spark_sync.rows import PF_COLS, TX_COLS, UM_COLS, portfolio_rows, transactions_rows, usd_movements_rows, write_xlsx
-
-if TYPE_CHECKING:
-    import sqlite3
-    from pathlib import Path
 
 MAX_BACKFILL_YEARS = 10
 SATURDAY_WEEKDAY = 5

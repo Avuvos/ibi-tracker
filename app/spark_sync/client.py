@@ -1,7 +1,5 @@
 """Read-only IBI SPARK Auth0 login and Ordernet JSON client."""
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess
@@ -9,7 +7,7 @@ import sys
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import requests
 
@@ -47,7 +45,7 @@ def _launch_and_login(username: str, password: str) -> str:
 
     token: str | None = None
 
-    def catch_auth0(resp: Response) -> None:
+    def catch_auth0(resp: "Response") -> None:
         nonlocal token
         if "/api/Auth/AuthenticateAuth0" in resp.url and resp.request.method == "POST":
             with suppress(ValueError, TypeError):
@@ -134,7 +132,7 @@ class SparkSession:
     account_key: str
 
     @classmethod
-    def connect(cls, username: str, password: str) -> SparkSession:
+    def connect(cls, username: str, password: str) -> Self:
         """Authenticate via Auth0, load type maps, and resolve the primary account key."""
         token = login_ibi(username, password)
         session = requests.Session()

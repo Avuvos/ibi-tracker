@@ -1,15 +1,11 @@
 """Map decoded SPARK API rows to the Hebrew columns used by IBI Excel exports."""
 
-from __future__ import annotations
-
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 TX_COLS = [
     "תאריך",
