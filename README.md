@@ -3,7 +3,13 @@
 [![Tests](https://github.com/Avuvos/ibi-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/Avuvos/ibi-tracker/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Local personal-finance dashboard (FastAPI + SQLite + vanilla ES modules) for analyzing an Israeli **IBI** brokerage account in **₪ ILS** and **$ USD**.
+**See your entire IBI brokerage account clearly in one place.**
+IBI's own platforms make it hard to understand aggregated performance across **₪ ILS** and **$ USD**. This local dashboard lays it out simply:
+
+- **Net deposits vs. portfolio value:** Compare how much you deposited overall against what your portfolio is worth today.
+- **Holdings, returns & dividends:** See exactly what makes up your portfolio and where your profits come from.
+- **Taxes & broker fees:** Track every commission, FX spread, custody fee, and tax paid across your account.
+
 
 ## Preview
 
@@ -21,6 +27,20 @@ The screenshots below use synthetic demo data.
 
 ![Holdings, closed deals, and transactions ledger](docs/images/app/holdings-and-deals.png)
 
+## Quick Start
+
+Requires Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
+
+1. **Configure `.env` (for automatic SPARK sync):** copy `.env.example` to `.env` and set your IBI SPARK login (`SPARK_USERNAME` and `SPARK_PASSWORD`).
+2. **Install and start the server:**
+   ```
+   uv sync
+   uv run run.py
+   ```
+3. **Sync your data:** open [http://127.0.0.1:8000](http://127.0.0.1:8000) and click **Sync from SPARK**. The first sync may download Chromium (on Linux only, if the browser fails to start, run `sudo uv run playwright install-deps chromium`).
+
+Prefer not to store credentials in `.env`? You can upload `.xlsx` files manually instead. See [Manual Excel Exports (`data/`)](#manual-excel-exports-data) below.
+
 ## Features
 
 - **Net Bank Transfers:** Exact bank deposits minus withdrawals (`₪` bank transfers + `$` external wires).
@@ -30,11 +50,11 @@ The screenshots below use synthetic demo data.
 - **Broker & Tax Drag:** Commissions (`עמלות`), FX conversion spreads (vs. cached Bank of Israel `שער יציג` or manual `agorot/$` override), custody fees (`דמי טיפול`), overdraft interest (`ריבית חובה`), 25% US dividend tax, and Israeli capital gains tax (`מס ששולם` / `זיכוי מס` / `מס לשלם` / `מגן מס`).
 - **Idempotent Yearly Uploads:** Drop updated yearly `.xlsx` exports into the web UI or `data/`. Overlapping date ranges update cleanly without duplicating rows.
 
-## Data files (`data/`)
+## Manual Excel Exports (`data/`)
 
-`data/` **is app-managed storage** (alongside `data/ibi_tracker.db`). You can upload SPARK exports with any filename; the app normalizes them to `transactions_YYYY.xlsx`, `portfolio_YYYY.xlsx`, and `usd_movements_YYYY.xlsx`, removes duplicate drops, and **deletes invalid files** (wrong schema, empty workbook, Excel lock files, and similar). Do not keep personal notes or unrelated files in `data/`—they will be removed on re-scan.
+`data/` **is app-managed storage** (alongside `data/ibi_tracker.db`). You can upload SPARK exports with any filename; the app normalizes them to `transactions_YYYY.xlsx`, `portfolio_YYYY.xlsx`, and `usd_movements_YYYY.xlsx`, removes duplicate drops, and **deletes invalid files** (wrong schema, empty workbook, Excel lock files, and similar). Do not keep personal notes or unrelated files in `data/`, as they will be removed on re-scan.
 
-Yearly `.xlsx` exports from IBI SPARK. **Read this section before you export anything.**
+If you prefer manual exports instead of `.env` auto-sync, download yearly `.xlsx` files from IBI SPARK as described below.
 
 **What to get (per calendar year):**
 
@@ -59,19 +79,6 @@ Yearly `.xlsx` exports from IBI SPARK. **Read this section before you export any
 **Load into the app:** upload in the UI (per-file summary: type, year, saved name, and any errors), or copy exports into `data/` and click **Re-scan data/**. Re-uploading the same year updates that date range only (`data/*.xlsx` is gitignored).
 
 **Wrong export?** The app matches Hebrew headers: transactions = 13 columns (incl. `יתרה שקלית`), USD report = 10 columns (incl. `יתרה במטבע`), portfolio = `תאריך`, `ערך החשבון`, `נומינלית`, `הפקדה/משיכה`. USD/ILS rates come from the Bank of Israel automatically (no file).
-
-## Quick Start
-
-Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
-
-```
-uv sync
-uv run run.py
-```
-
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and upload the exports from the section above.
-
-**Optional auto-sync from SPARK:** copy `.env.example` to `.env`, set `SPARK_USERNAME` and `SPARK_PASSWORD`, restart, then **Sync from SPARK** (first sync may download Chromium; on Linux only, if the browser fails to start, run `sudo uv run playwright install-deps chromium`). Manual upload still works.
 
 ## Tests and lint
 
