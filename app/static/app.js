@@ -1,5 +1,5 @@
 import { bindChartHover, drawTimelineChart } from "./chart.js";
-import { $, showToast } from "./format.js";
+import { $, runWithButtonLoading, showToast } from "./format.js";
 import { formatImportSummary, renderImportedFiles, renderLedger, uploadFiles } from "./renderers/ledger.js";
 import { renderBrokerDrag, renderKpis, renderProfitAttribution, renderYearTabs } from "./renderers/overview.js";
 import { renderClosedDeals, renderPositions } from "./renderers/positions.js";
@@ -101,25 +101,22 @@ function initEvents() {
     await refreshAll();
   });
 
-  $("syncSparkBtn").addEventListener("click", async () => {
+  $("syncSparkBtn").addEventListener("click", () => {
     const btn = $("syncSparkBtn");
-    btn.disabled = true;
-    showToast("Syncing from IBI SPARK (may take ~15s on first run)…");
-    try {
+    void runWithButtonLoading(btn, "Syncing from SPARK…", async () => {
       const resp = await fetch("/api/spark/sync", { method: "POST" });
       const body = await resp.json().catch(() => ({}));
-      if (!resp.ok) return showToast(body.detail || "SPARK sync failed.", true);
+      if (!resp.ok) {
+        showToast(body.detail || "SPARK sync failed.", true);
+        return;
+      }
       const yrs = body.years_synced?.length ? body.years_synced.join(", ") : "none";
       const skipped = body.years_skipped?.length ? `; skipped existing: ${body.years_skipped.join(", ")}` : "";
       const summary = formatImportSummary({ imported: body.synced, failed: body.failed });
       const msg = `Synced SPARK (${yrs}${skipped})`;
       showToast(summary ? `${msg}\n${summary}` : msg, Boolean(body.failed?.length));
       await refreshAll();
-    } catch (err) {
-      showToast(`SPARK sync failed: ${err.message}`, true);
-    } finally {
-      btn.disabled = false;
-    }
+    }).catch((err) => showToast(`SPARK sync failed: ${err.message}`, true));
   });
 
   $("fxModeSelect").addEventListener("change", async (e) => {

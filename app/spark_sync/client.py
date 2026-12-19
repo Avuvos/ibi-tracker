@@ -29,6 +29,14 @@ REQUEST_HEADERS = {
     "Accept": "application/json",
     "Accept-Language": "he",
 }
+SPARK_AUTH_ENTRY_GOTO_MS = 90_000
+SPARK_AUTH0_REDIRECT_MS = 60_000
+SPARK_POST_LOGIN_REDIRECT_MS = 40_000
+SPARK_TOKEN_POLL_MS = 500
+SPARK_TOKEN_POLL_MAX_TICKS = 80
+SPARK_HTML_TIMEOUT_S = 40
+SPARK_JS_TIMEOUT_S = 90
+SPARK_API_TIMEOUT_S = 60
 
 
 class SparkError(RuntimeError):
@@ -58,16 +66,16 @@ def _launch_and_login(username: str, password: str) -> str:
         try:
             page = browser.new_page()
             page.on("response", catch_auth0)
-            page.goto(f"{SPARK_BASE}/#/auth", timeout=90_000)
-            page.wait_for_url(re.compile(r"https://auth\.ibi\.co\.il/"), timeout=60_000)
+            page.goto(f"{SPARK_BASE}/#/auth", timeout=SPARK_AUTH_ENTRY_GOTO_MS)
+            page.wait_for_url(re.compile(r"https://auth\.ibi\.co\.il/"), timeout=SPARK_AUTH0_REDIRECT_MS)
             page.locator("#username").fill(username)
             page.locator('input[type="password"]').fill(password)
             page.get_by_role("button", name="Login").click()
-            page.wait_for_url(re.compile(rf"^{re.escape(SPARK_BASE)}/"), timeout=30_000)
-            for _ in range(60):
+            page.wait_for_url(re.compile(rf"^{re.escape(SPARK_BASE)}/"), timeout=SPARK_POST_LOGIN_REDIRECT_MS)
+            for _ in range(SPARK_TOKEN_POLL_MAX_TICKS):
                 if token:
                     break
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(SPARK_TOKEN_POLL_MS)
         finally:
             browser.close()
 
@@ -83,12 +91,15 @@ def login_ibi(username: str, password: str) -> str:
     except SparkError:
         raise
     except Exception as exc:
-        if "Executable doesn't exist" in str(exc):
+        text = str(exc)
+        if "Executable doesn't exist" in text:
             try:
                 subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
             except subprocess.CalledProcessError as install_exc:
-                raise SparkError("Failed to auto-install Chromium. Run: uv run playwright install chromium", status_code=503) from install_exc
+                raise SparkError("Could not install Chromium. Run: uv run playwright install chromium", status_code=503) from install_exc
             return _launch_and_login(username, password)
+        if "shared libraries" in text.lower() or "libnspr" in text.lower():
+            raise SparkError("Linux: run sudo uv run playwright install-deps chromium, then retry.", status_code=503) from exc
         if "Timeout" in type(exc).__name__:
             raise SparkError("SPARK login timed out. Check SPARK_USERNAME and SPARK_PASSWORD in .env.") from exc
         raise SparkError(f"SPARK login failed: {exc}") from exc
@@ -96,14 +107,14 @@ def login_ibi(username: str, password: str) -> str:
 
 def fetch_type_maps(session: requests.Session) -> dict[str, dict[str, str]]:
     """Fetch and cache Ordernet field-decoding maps from app.min.js."""
-    html = session.get(SPARK_BASE, headers={**REQUEST_HEADERS, "Accept": "text/html,*/*"}, timeout=30).text
+    html = session.get(SPARK_BASE, headers={**REQUEST_HEADERS, "Accept": "text/html,*/*"}, timeout=SPARK_HTML_TIMEOUT_S).text
     ver_match = re.search(r"app\.min\.js\?v=[0-9_]+", html)
     ver = ver_match.group(0) if ver_match else "app.min.js"
     cache = CACHE_DIR / f"types-ibi-{ver.split('=')[-1]}.json"
     if cache.is_file():
         return json.loads(cache.read_text(encoding="utf-8"))
 
-    js = session.get(f"{SPARK_BASE}/{ver}", headers={**REQUEST_HEADERS, "Accept": "*/*"}, timeout=90).text
+    js = session.get(f"{SPARK_BASE}/{ver}", headers={**REQUEST_HEADERS, "Accept": "*/*"}, timeout=SPARK_JS_TIMEOUT_S).text
     maps = {name: dict(re.findall(r'(\w+):"([^"]+)"', body)) for name, body in re.findall(r"types\.([A-Za-z0-9_]+)=function\(\)\{this\.__map__=\{(.*?)\}", js)}
     if len(maps) < 50:  # noqa: PLR2004
         raise SparkError(f"Type-map extraction failed ({len(maps)} maps).")
@@ -152,7 +163,7 @@ class SparkSession:
             f"{SPARK_BASE}/api/{path}",
             params=params,
             headers={**REQUEST_HEADERS, "Referer": f"{SPARK_BASE}/", "Authorization": f"Bearer {self.token}"},
-            timeout=60,
+            timeout=SPARK_API_TIMEOUT_S,
         )
         resp.raise_for_status()
         return resp.json()

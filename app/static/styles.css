@@ -59,6 +59,30 @@ body {
 .btn-link { background: none; border: none; color: var(--primary); font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .btn-link:hover { text-decoration: underline; }
 
+.btn.is-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: wait;
+}
+.btn.is-loading::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-spin 0.65s linear infinite;
+}
+.btn-secondary.is-loading::before {
+  border-color: rgba(15, 23, 42, 0.2);
+  border-top-color: var(--text);
+}
+@keyframes btn-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Main Layout & Panels */
 .main-content { padding-top: 20px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 20px; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; scroll-margin-top: 84px; }

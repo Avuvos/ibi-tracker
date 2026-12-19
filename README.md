@@ -71,7 +71,7 @@ uv run run.py
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and upload the exports from the section above.
 
-**Optional auto-sync from SPARK:** copy `.env.example` to `.env`, fill in `SPARK_USERNAME` and `SPARK_PASSWORD`, restart the server, and click **Sync from SPARK** (uses headless Chromium on first run to log into Auth0, then fetches missing past years and the current year). Manual `.xlsx` upload always remains available.
+**Optional auto-sync from SPARK:** copy `.env.example` to `.env`, set `SPARK_USERNAME` and `SPARK_PASSWORD`, restart, then **Sync from SPARK** (first sync may download Chromium; on Linux only, if the browser fails to start, run `sudo uv run playwright install-deps chromium`). Manual upload still works.
 
 ## Tests and lint
 

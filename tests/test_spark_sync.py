@@ -14,7 +14,7 @@ from app.db import get_conn, init_db
 from app.imports.config import IbiExportKind
 from app.imports.workbook import export_year
 from app.main import create_app
-from app.spark_sync.client import SparkError, SparkSession, decode_payload
+from app.spark_sync.client import SparkError, SparkSession, decode_payload, login_ibi
 from app.spark_sync.rows import PF_COLS, TX_COLS, portfolio_rows, transactions_rows, usd_movements_rows, write_xlsx
 from app.spark_sync.sync import sync_spark_to_workspace
 
@@ -93,6 +93,24 @@ def test_decode_and_row_mappers_and_non_list_rejection() -> None:
     fake_spark = SparkSession(session=requests.Session(), token="tok", maps={}, account_key="acc1")
     with patch.object(SparkSession, "get_json", return_value={"error": "bad"}), pytest.raises(SparkError, match="non-list"):
         fake_spark.fetch_rows("Account/GetNewAccountTransactions")
+
+
+def test_login_ibi_auto_installs_chromium_when_missing() -> None:
+    with (
+        patch(
+            "app.spark_sync.client._launch_and_login",
+            side_effect=[RuntimeError("Executable doesn't exist at /tmp/chromium"), "tok"],
+        ),
+        patch("app.spark_sync.client.subprocess.run") as run,
+    ):
+        assert login_ibi("u", "p") == "tok"
+    run.assert_called_once()
+
+
+def test_login_ibi_maps_linux_shared_library_errors() -> None:
+    with patch("app.spark_sync.client._launch_and_login", side_effect=RuntimeError("libnspr4.so: cannot open shared object file")), pytest.raises(SparkError, match="install-deps") as raised:
+        login_ibi("u", "p")
+    assert raised.value.status_code == 503
 
 
 def test_sync_skips_complete_past_years_and_refreshes_incomplete(tmp_path: Path, monkeypatch) -> None:
